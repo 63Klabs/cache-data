@@ -3,10 +3,8 @@ import fc from 'fast-check';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { execFile } from 'child_process';
-import { promisify } from 'util';
 
-const execFileAsync = promisify(execFile);
+import { checkSyntaxInScratchDir } from '../../../scripts/lib/scratch-syntax-check.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -76,15 +74,6 @@ function extractCodeExamples(content, filePath) {
  * Validate JavaScript code syntax
  */
 async function validateCodeSyntax(code) {
-	// Use a unique temp file name to avoid conflicts.
-	//
-	// Feature: 1-4-0-property-test-generator-preconditions
-	// This Math.random() is deliberately retained per Requirement 9.6: it only makes
-	// the scratch file name unique so concurrent validations cannot collide. The
-	// returned verdict comes from `node --check` on the example's own source, so the
-	// file name influences no assertion and need not be seed-determined.
-	const tempFile = path.join(__dirname, `../../../.temp-validation-${Date.now()}-${Math.random().toString(36).substr(2, 9)}.mjs`);
-	
 	try {
 		// Wrap code in a function context if it contains return statements
 		// This allows documentation examples to show return statements naturally
@@ -106,20 +95,13 @@ async function validateCodeSyntax(code) {
 			codeToValidate = `class ExampleClass {\n  #privateField;\n  exampleMethod() {\n${code}\n  }\n}`;
 		}
 		
-		fs.writeFileSync(tempFile, codeToValidate);
-		// >! Use execFile to prevent shell interpretation
-		// >! Arguments passed as array are not interpreted by shell
-		await execFileAsync('node', ['--check', tempFile]);
-		return { valid: true };
+		// >! Scratch file lives in a private OS temp directory, never in the repository
+		return await checkSyntaxInScratchDir(codeToValidate);
 	} catch (error) {
 		return {
 			valid: false,
 			error: error.message
 		};
-	} finally {
-		if (fs.existsSync(tempFile)) {
-			fs.unlinkSync(tempFile);
-		}
 	}
 }
 

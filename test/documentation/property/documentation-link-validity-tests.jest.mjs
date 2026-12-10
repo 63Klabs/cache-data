@@ -135,11 +135,35 @@ function fileExists(filePath) {
  * @returns {Array<string>} List of markdown file paths
  */
 function findMarkdownFiles(dir, fileList = []) {
-	const files = fs.readdirSync(dir);
+	let files;
+	try {
+		files = fs.readdirSync(dir);
+	} catch (error) {
+		// Directory was removed while scanning (parallel test suites create/delete files)
+		if (error.code === 'ENOENT') {
+			return fileList;
+		}
+		throw error;
+	}
 	
 	files.forEach(file => {
+		// Other suites create transient .temp-validation-* files in the repo root
+		// and delete them when done. They are never markdown, so never scan them.
+		if (file.startsWith('.temp-validation')) {
+			return;
+		}
+		
 		const filePath = path.join(dir, file);
-		const stat = fs.statSync(filePath);
+		let stat;
+		try {
+			stat = fs.statSync(filePath);
+		} catch (error) {
+			// Entry was deleted between readdirSync and statSync (race with parallel suites)
+			if (error.code === 'ENOENT') {
+				return;
+			}
+			throw error;
+		}
 		
 		if (stat.isDirectory()) {
 			// Skip node_modules, .git, .kiro/steering, and .kiro/specs directories

@@ -18,10 +18,8 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { execFile } from 'child_process';
-import { promisify } from 'util';
+import { checkSyntaxInScratchDir } from './lib/scratch-syntax-check.mjs';
 
-const execFileAsync = promisify(execFile);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -895,28 +893,9 @@ function extractCodeExamples(content) {
  * @returns {Object} Validation result
  */
 async function validateCodeSyntax(code) {
-	// Create a temporary file
-	const tempFile = path.join(ROOT_DIR, '.temp-validation.mjs');
-	
-	try {
-		fs.writeFileSync(tempFile, code);
-		
-		// >! Use execFile to prevent shell interpretation
-		// >! Arguments passed as array are not interpreted by shell
-		await execFileAsync('node', ['--check', tempFile]);
-		
-		return { valid: true };
-	} catch (error) {
-		return {
-			valid: false,
-			error: error.message
-		};
-	} finally {
-		// Clean up temp file
-		if (fs.existsSync(tempFile)) {
-			fs.unlinkSync(tempFile);
-		}
-	}
+	// >! Scratch file lives in a private OS temp directory, never in the repository
+	const { valid, error } = await checkSyntaxInScratchDir(code);
+	return valid ? { valid: true } : { valid: false, error };
 }
 
 /**
