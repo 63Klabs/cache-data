@@ -201,6 +201,27 @@ class Response {
 	}
 
 	/**
+	 * Get the Response.CONTENT_TYPE constant of the default format. The default format is
+	 * the format that settings.contentType names, as a format code or a constant of one of
+	 * the five formats. Any other value, such as Response.CONTENT_TYPE.CSV, "text/html" or
+	 * undefined, gives the JSON constant. Never throws and never logs.
+	 *
+	 * @private
+	 * @returns {string} A Response.CONTENT_TYPE constant of JSON, HTML, XML, RSS or TEXT
+	 * @example
+	 * // With settings.contentType "HTML" or Response.CONTENT_TYPE.HTML
+	 * Response.#defaultFormatContentType(); // "text/html; charset=utf-8"
+	 *
+	 * @example
+	 * // With settings.contentType Response.CONTENT_TYPE.CSV
+	 * Response.#defaultFormatContentType(); // "application/json"
+	 */
+	static #defaultFormatContentType() {
+		const code = Response.#formatCodeOf(Response.#settings.contentType);
+		return Response.CONTENT_TYPE[code ?? "JSON"];
+	}
+
+	/**
 	 * Select the format that a usable Content-Type value names. The value selects
 	 * a format when it equals a format code or constant, or has the same media
 	 * type as the constant of one of the five formats.
@@ -298,16 +319,18 @@ class Response {
 	 * The format is chosen from `contentType` when it is given. Otherwise it is chosen from a `Content-Type`
 	 * in `obj.headers` that equals a format code or constant, or has the same media type as a constant
 	 * (the text before the first `;`, trimmed and compared in lower case, so `text/html` selects the HTML
-	 * templates). When neither applies, the format is chosen from the body, and then from the default
-	 * content type in settings. A `Content-Type` value that selects no format, such as `application/atom+xml`,
+	 * templates). When neither applies, the format is chosen from the body. With no body, it is the format
+	 * of `settings.contentType` when that is one of the five formats (a format code or a `Response.CONTENT_TYPE`
+	 * value), else JSON. A `Content-Type` value that selects no format, such as `application/atom+xml`,
 	 * does not throw and is sent as given.
 	 * 
-	 * `setBody()`, `setStatusCode()` and `setHeaders()` can set `Content-Type` again from what they receive.
-	 * Call `addHeader('Content-Type', ...)` after the last of them to keep a custom value.
+	 * After construction, `setStatusCode()`, `setHeaders()` and `set()` without a body keep the `Content-Type`
+	 * of the response, unless the headers they receive carry one. `setBody()` with a body sets `Content-Type`
+	 * from that body. Call `addHeader('Content-Type', ...)` after the last `setBody()` to keep a custom value.
 	 * 
 	 * @param {ClientRequest} clientRequest - The client request object associated with this response
 	 * @param {{statusCode: number, headers: Object, body: string|number|Object|Array}} [obj={}] - Initial response structure
-	 * @param {string} [contentType=null] - Format for the response (a `Response.CONTENT_TYPE` value or format code such as `Response.CONTENT_TYPE.JSON`). When `null`, the format comes from a `Content-Type` in `obj.headers` that names or matches a format, else from the body, else from settings
+	 * @param {string} [contentType=null] - Format for the response (a `Response.CONTENT_TYPE` value or format code such as `Response.CONTENT_TYPE.JSON`). When `null`, the format comes from a `Content-Type` in `obj.headers` that names or matches a format, else from the body. With no body, it is the format of `settings.contentType` when that is one of the five formats, else JSON
 	 * @throws {Error} If `contentType` is not a supported format (`JSON`, `HTML`, `XML`, `RSS` or `TEXT`), including `Response.CONTENT_TYPE.JAVASCRIPT`, `CSS` and `CSV`. A `Content-Type` header value in `obj.headers` never throws.
 	 * @example
 	 * const response = new Response(clientRequest, { statusCode: 200, body: { success: true } });
@@ -431,16 +454,24 @@ class Response {
 	 * The format is chosen from `contentType` when it is given. Otherwise it is chosen from a `Content-Type`
 	 * in `obj.headers` that equals a format code or constant, or has the same media type as a constant
 	 * (the text before the first `;`, trimmed and compared in lower case, so `text/html` selects the HTML
-	 * templates). When neither applies, the format is chosen from the body, and then from the default
-	 * content type in settings. A `Content-Type` value that selects no format, such as `application/atom+xml`,
+	 * templates). When neither applies, the format is chosen from the body. With no body, it is the format
+	 * of `settings.contentType` when that is one of the five formats (a format code or a `Response.CONTENT_TYPE`
+	 * value), else JSON. A `Content-Type` value that selects no format, such as `application/atom+xml`,
 	 * does not throw and is sent as given.
 	 * 
-	 * @param {{statusCode: number|string, headers: Object, body: string|number|Object|Array}} obj - Properties to set after reset
-	 * @param {string} [contentType=null] - Format for the response (a `Response.CONTENT_TYPE` value or format code such as `Response.CONTENT_TYPE.JSON`). When `null`, the format comes from a `Content-Type` in `obj.headers` that names or matches a format, else from the body, else from settings
+	 * Called with no argument or `null`, `reset()` resets the response to status 200 and the 200 template
+	 * of the default format.
+	 * 
+	 * @param {{statusCode: number|string, headers: Object, body: string|number|Object|Array}} [obj] - Properties to set after reset. When omitted or `null`, the response is reset to status 200 and the 200 template of the default format
+	 * @param {string} [contentType=null] - Format for the response (a `Response.CONTENT_TYPE` value or format code such as `Response.CONTENT_TYPE.JSON`). When `null`, the format comes from a `Content-Type` in `obj.headers` that names or matches a format, else from the body. With no body, it is the format of `settings.contentType` when that is one of the five formats, else JSON
 	 * @returns {void}
 	 * @throws {Error} If `contentType` is not a supported format (`JSON`, `HTML`, `XML`, `RSS` or `TEXT`), including `Response.CONTENT_TYPE.JAVASCRIPT`, `CSS` and `CSV`. A `Content-Type` header value in `obj.headers` never throws.
 	 * @example
 	 * response.reset({ statusCode: 404 });
+	 * 
+	 * @example
+	 * // No argument: status 200 and the 200 template of the default format
+	 * response.reset();
 	 * 
 	 * @example
 	 * response.reset({ statusCode: 200, body: { data: results } }, Response.CONTENT_TYPE.JSON);
@@ -463,8 +494,8 @@ class Response {
 			if (code !== null) {
 				contentType = Response.CONTENT_TYPE[code];
 			} else {
-				const result = Response.inspectBodyContentType(obj.body);
-				contentType = (result !== null) ? result : Response.#settings.contentType;
+				const result = Response.inspectBodyContentType(obj?.body ?? null);
+				contentType = (result !== null) ? result : Response.#defaultFormatContentType();
 			}
 		}
 
@@ -491,6 +522,11 @@ class Response {
 	 * A falsy statusCode, headers, or body is not assigned and the current value stays.
 	 * Use reset() to clear all properties, setBodyToNull() to send no body. ClientRequest cannot be set.
 	 * 
+	 * When `contentType` is `null`, the `Content-Type` header is set as follows. A call without a truthy
+	 * body keeps the existing `Content-Type`, unless `obj.headers` carries a `Content-Type`, which then wins.
+	 * A call with a truthy body sets `Content-Type` from that body, unless `obj.headers` carries one.
+	 * When the response has no `Content-Type` header, the type of its current body is used, else `settings.contentType`.
+	 * 
 	 * @param {{statusCode: number|string, headers: Object, body: string|number|Object|Array}} obj - Properties to set
 	 * @param {string} [contentType=null] - Content type (use Response.CONTENT_TYPE values)
 	 * @returns {void}
@@ -502,15 +538,21 @@ class Response {
 	 */
 	set = (obj, contentType = null) => {
 
+		// The body is evidence for Content-Type only when this call assigns it
+		const isBodyAssigned = Boolean(obj?.body);
+
 		if (contentType === null) {
-			const result = Response.inspectContentType(obj);
+			const result = Response.inspectContentType({
+				headers: obj.headers,
+				body: isBodyAssigned ? obj.body : null
+			});
 			const thisResult = this.inspectContentType();
 			contentType = result || thisResult || Response.#settings.contentType;
 		}
 
 		if (obj?.statusCode) this._statusCode = parseInt(obj.statusCode);
 		if (obj?.headers) this._headers = obj.headers;
-		if (obj?.body) this._body = obj.body;
+		if (isBodyAssigned) this._body = obj.body;
 
 		this.addHeader('Content-Type', contentType);
 	}
@@ -749,11 +791,19 @@ class Response {
 
 	/**
 	 * Sets the status code of the response, overwriting the current value.
+	 * The `Content-Type` and the body are kept, so `setStatusCode()` can be called before or
+	 * after `setBody()`.
 	 * 
 	 * @param {number} statusCode - HTTP status code (e.g., 200, 404, 500)
 	 * @returns {void}
 	 * @example
 	 * response.setStatusCode(201);
+	 * 
+	 * @example
+	 * // The Content-Type implied by the body is kept
+	 * response.setBody('<html><body>Hello</body></html>');
+	 * response.setStatusCode(404);
+	 * response.getHeaders()["Content-Type"]; // "text/html; charset=utf-8"
 	 */
 	setStatusCode = (statusCode) => {
 		this.set({statusCode: statusCode});
@@ -761,6 +811,8 @@ class Response {
 
 	/**
 	 * Sets the headers of the response, overwriting the current headers.
+	 * The previous `Content-Type` is copied into the new headers when they have no `"Content-Type"` key,
+	 * so it is kept. A `"Content-Type"` key in `headers` with a truthy value replaces it.
 	 * 
 	 * @param {Object} headers - Headers object with key-value pairs
 	 * @returns {void}
@@ -774,8 +826,10 @@ class Response {
 	/**
 	 * Sets the body of the response, overwriting the current body.
 	 * A falsy body (null, undefined, '', 0, or false) is not assigned and the previous body
-	 * stays. To send a response with no body use setBodyToNull(); to restore the template
-	 * body use reset().
+	 * stays, and so does the `Content-Type`. To send a response with no body use setBodyToNull();
+	 * to restore the template body use reset().
+	 * A truthy body sets the `Content-Type` from that body, replacing the current value.
+	 * Call `addHeader('Content-Type', ...)` after `setBody()` to keep a custom value.
 	 * 
 	 * @param {string|number|Object|Array} body - Response body content
 	 * @returns {void}
@@ -958,6 +1012,10 @@ class Response {
 	 * with or without parameters such as `charset`), string/number bodies are wrapped in an array
 	 * and the body is stringified as JSON. Any other `Content-Type` sends the body as `${body}`.
 	 * 
+	 * The 404 built for a body of `404`, and the 500 built after a serialization or header error,
+	 * are JSON whatever `settings.contentType` is. The 500 built for an `Error` body uses the
+	 * default format: the format of `settings.contentType` when it is one of the five formats, else JSON.
+	 * 
 	 * Note: Application-set `Cache-Control` and `Expires` headers (via `addHeader()`)
 	 * take precedence over config defaults (`routeExpirationInSeconds` and
 	 * `errorExpirationInSeconds`). If neither header is pre-set by the application,
@@ -1003,7 +1061,7 @@ class Response {
 					// body is a string or number, place in array (unless the number is 404, then that signifies not found)
 					if (typeof this._body === 'string' || typeof this._body === 'number') {
 						if (this._body === 404) {
-							this.reset({statusCode: 404});
+							this.reset({statusCode: 404}, Response.CONTENT_TYPE.JSON);
 						} else {
 							this._body = [this._body];
 						}
@@ -1020,7 +1078,7 @@ class Response {
 		} catch (error) {
 			/* Log the error */
 			DebugAndLog.error(`Error Finalizing Response: ${error.message}`, error.stack);
-			this.reset({statusCode: 500});
+			this.reset({statusCode: 500}, Response.CONTENT_TYPE.JSON);
 			bodyAsString = JSON.stringify(this._body); // we reset to 500 so stringify it
 		}
 
@@ -1054,7 +1112,7 @@ class Response {
 			this._log(bodyAsString);
 		} catch (error) {
 			DebugAndLog.error(`Error Finalizing Response: Header and Logging Block: ${error.message}`, error.stack);
-			this.reset({statusCode: 500});
+			this.reset({statusCode: 500}, Response.CONTENT_TYPE.JSON);
 			bodyAsString = JSON.stringify(this._body); // we reset to 500 so stringify it
 		}
 

@@ -49,7 +49,7 @@ Response.init({
     // Cache expiration for successful responses (seconds)
     routeExpirationInSeconds: 3600,
     
-    // Default content type
+    // Format for a response built with no body (JSON, HTML, XML, RSS or TEXT)
     contentType: Response.CONTENT_TYPE.JSON
   },
   
@@ -91,6 +91,8 @@ Response.init({
   }
 });
 ```
+
+`settings.contentType` is the format of a response built by the constructor or `reset()` with no body, no `contentType` argument and no `Content-Type` header that names a format. Use one of `Response.CONTENT_TYPE.JSON`, `HTML`, `XML`, `RSS` or `TEXT`, or the code itself (`"HTML"`). Another value, such as `Response.CONTENT_TYPE.CSV` or `text/html`, is ignored and JSON is used. `finalize()` builds the 404 for a body of `404`, and the 500 after a serialization error, as JSON whatever this setting is.
 
 ## Cache Configuration
 

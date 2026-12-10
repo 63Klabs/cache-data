@@ -60,6 +60,28 @@ response.set({
 }, Response.CONTENT_TYPE.JSON);
 ```
 
+A string body is sent with the `Content-Type` its content implies: `text/html; charset=utf-8` for a body that contains `</html>`, `application/rss+xml` for `</rss>`, `application/xml` for `<?xml`, and `text/plain` for any other string. An object, array or number is sent as JSON (`application/json`).
+
+`setStatusCode()`, `setHeaders()` and `set()` without a body keep the `Content-Type` of the response, so `setBody()` can come before or after them:
+
+```javascript
+const { tools } = require('@63klabs/cache-data');
+const { Response } = tools;
+
+const response = new Response(clientRequest);
+
+response.setBody('<html><body>Not found</body></html>');
+response.setStatusCode(404);
+
+const result = response.finalize();
+
+// result.statusCode is 404
+// result.headers['Content-Type'] is 'text/html; charset=utf-8'
+// result.body is the HTML string
+```
+
+> **Security Note**: An HTML body is sent as `text/html`, so the browser renders it. Escape any request data that you place in an HTML body.
+
 ## Response Status Codes
 
 ```javascript
@@ -236,13 +258,13 @@ Response.init({
 
 A `+json` type, such as `application/problem+json`, is serialized as JSON by `finalize()`, as `application/json` is.
 
-A `Content-Type` value in `headers` that is not one of the five `Response.CONTENT_TYPE` values no longer throws. `text/html` and `text/html; charset=utf-8` select the HTML templates. Another value, such as `application/atom+xml`, selects the template from the body type (JSON when there is no body) and is sent as written.
+A `Content-Type` value in `headers` that is not one of the five `Response.CONTENT_TYPE` values no longer throws. `text/html` and `text/html; charset=utf-8` select the HTML templates. Another value, such as `application/atom+xml`, selects the template from the body type (the default format when there is no body, see `contentType` in [Configuration Options](./configuration-options.md#response-configuration)) and is sent as written.
 
 A `Content-Type` that contains a control character, such as a line feed or carriage return, is ignored in a supplied header and in a template, and the next value in the order above is used. A warning is logged once. Other values are not validated. Do not build a `Content-Type` from request data.
 
 A template sends exactly the `Content-Type` it carries, so a template that carries `text/html` sends `text/html` with no charset. Use `text/html; charset=utf-8` for HTML.
 
-`setBody()`, `setStatusCode()` and `setHeaders()` can set `Content-Type` again from the body or headers they receive. Call `addHeader('Content-Type', ...)` after the last of them to keep a custom type. The rule for these calls is being decided in `1-4-2-response-set-status-code-resets-content-type-to-json`.
+`setStatusCode()`, `setHeaders()` and `set()` without a body keep the `Content-Type`, including a template's header, unless their headers carry a `Content-Type`. `setBody()` with a body sets `Content-Type` from that body, and `setBody()` with `null`, `undefined`, `""`, `0` or `false` changes nothing. To keep a custom type, call `addHeader('Content-Type', ...)` after the last `setBody()`.
 
 A custom `contentType` property on a template module does not change `Response.CONTENT_TYPE`.
 
