@@ -215,7 +215,7 @@ If you provide `TEMP` as a tag ('temperature' for example) then the log entry wi
 
 ## Sanitize and Obfuscate functions
 
-These functions attempt to scrub items labeled as 'secret', 'key', 'token' and 'Authorization' from objects for logging purposes.
+These functions attempt to scrub values whose labels look like credentials (see the list below) and `Authorization`-style headers from objects for logging purposes.
 
 Sanitization is also performed on objects passed to the DebugAndLog logging functions. See [DebugAndLog Class](#debugandlog-class) for which mask mode it uses in each environment.
 
@@ -223,17 +223,19 @@ Sanitization is also performed on objects passed to the DebugAndLog logging func
 
 You can pass an object to sanitize for logging purposes.
 
-> **Warning**: This is a last resort that attempts to sanitize and can miss sensitive information. Labels other than `key`, `secret`, `token` and `Authorization` are not masked (for example `password` and `credential`), and JSON held inside a string value, such as an API Gateway `event.body`, is not masked. Care should be taken when logging objects for purposes of debugging.
+> **Warning**: This is a last resort that attempts to sanitize and can miss sensitive information. Names that only contain `pass`, `pin` or `otp` (for example `userPin` and `pin_code`), a password in a URL such as `https://user:pass@host`, free text such as `Authorization: Bearer ...` inside a string, and JSON held inside a string value, such as an API Gateway `event.body`, are not masked. Care should be taken when logging objects for purposes of debugging.
 
 What it attempts to do:
 
-- Finds object keys with 'secret', 'key', and 'token' in the name (case-insensitive) and obfuscates their values.
+- Finds object keys whose name contains `key`, `secret`, `token`, `password`, `passwd`, `pwd`, `passphrase`, `credential`, `cookie`, `session` or `jwt` (case-insensitive) and obfuscates their values. A key whose whole name is `pass`, `pin` or `otp` (any letter case) is masked too. A longer name that only contains one of those three words, such as `userPin`, `user_pin`, `pin_code`, `bypass` or `compass`, is not.
   - A string value is masked up to its closing quote, whatever characters it holds, including spaces and punctuation such as `!`, `@`, `=` and `$`.
   - A number is replaced with a number of `9` characters so the object still parses.
   - An empty string, `null`, `true` and `false` are left as they are.
-- It checks string values for `key=value` and `key:value` pairs and obfuscates the value side if the key contains the words 'secret', 'key', or 'token'. The value is masked up to the next space, line break, tab or `&`, or to the end of the string. For example, parameters in a query string `https://www.example.com?client=435&key=1234EXAMPLE783271234567&debug=true` would produce `https://www.example.com?client=435&key=******4567&debug=true`
-- It checks for `Authorization` object keys and obfuscates the value after the scheme word. A value with no scheme word, such as `"abcdefghijklmnop"`, is not masked.
-- It checks for multi-value (arrays) of object keys named with secret, key, or token such as `"Client-Secrets":["123456789","1234567890","90987654321"]` and masks each element. An array that holds an object is left as it is, though secrets nested inside the object are still masked.
+- It checks string values for `key=value` and `key:value` pairs and obfuscates the value side if the label follows the same two rules as an object key (a listed word inside the label, or a label that is exactly `pass`, `pin` or `otp`). The value is masked up to the next space, line break, tab or `&`, or to the end of the string. For example, parameters in a query string `https://www.example.com?client=435&key=1234EXAMPLE783271234567&debug=true` would produce `https://www.example.com?client=435&key=******4567&debug=true`, and `https://www.example.com?client=435&pin=1234&debug=true` would produce `https://www.example.com?client=435&pin=*********4&debug=true`
+- It checks for object keys whose name ends in `authorization` (case-insensitive), such as `Authorization`, `x-authorization`, `proxy-authorization` and `X-Forwarded-Authorization`. The scheme word and the space after it are kept and the rest of the value is obfuscated. A value with no scheme word, such as a raw API key or a JWT (`"abcdefghijklmnop"`), is masked whole. A key such as `authorizationType` is not matched. An array under such a key, such as `multiValueHeaders.Authorization` in an API Gateway REST event, is masked element by element by the same rule. In an `Authorization` array, an empty string and the strings `"null"`, `"true"` and `"false"` stay as they are, and an array that holds an object is left as it is.
+- It checks for multi-value (arrays) of object keys with a listed label such as `"Client-Secrets":["123456789","1234567890","90987654321"]` and masks each element. This covers the `set-cookie` header array and the `cookies` array of an API Gateway payload format 2.0 event. An array that holds an object is left as it is, though secrets nested inside the object are still masked.
+- A `cookie` or `set-cookie` value is masked whole. There is no per-pair rule, so a `Cookie` header that holds several pairs is masked from its first character to its closing quote.
+- Some non-secret fields are masked because their names contain a listed word, such as `cookieDomain`, `sessionTimeout`, `credentialType` and a `pass` count in `{ pass: 12, fail: 0 }`. Booleans and `null` stay visible.
 
 ```JavaScript
 const {tools: {sanitize}} = require('@63klabs/cache-data');
@@ -282,6 +284,7 @@ console.log("My Sanitized Object", sanitize(obj, { shouldMaskAll: true }));
 
 If the last few characters of a Tail mode value start inside a JSON escape sequence such as `\"` or `\u0001`, the characters of that partial sequence are shown as `*`.
 
+Tail mode shows the last digit of a 4-digit PIN and the last 2 digits of a 6-digit code, as it does for any short value, so `DEV` and `TEST` stages print them. Production (Full mode) shows none.
 `sanitize()` does not read the environment. A direct caller in production that does not want any part of a secret printed passes `{ shouldMaskAll: true }`. `DebugAndLog` makes the choice for the objects it logs: Full mode when `DebugAndLog.isProduction()` is `true`, and Tail mode otherwise.
 
 `DebugAndLog.isProduction()` is `true` when the first variable that holds `PROD`, `TEST` or `DEV` (checked in the order `CACHE_DATA_ENV`, `DEPLOY_ENVIRONMENT`, `DEPLOY_ENV`, `ENV_TYPE`, `deploy_environment`, `ENV`, `env`, `deployEnvironment`, `ENVIRONMENT`, `environment`) holds `PROD`. It is also `true` when none of them holds one of those values and `NODE_ENV` is not `development`, so an unset or unrecognized environment is treated as production. A `TEST` stage is not production and prints the last few characters of each matched value, so do not keep production-grade secrets in a `TEST` stage that logs objects.
@@ -768,22 +771,22 @@ const { tools: {sanitize} } = require("@63klabs/cache-data");
 
 const obj = {
   username: "jane",
-  password: "EXAMPLE-password",     // "password" is not a masked label
+  password: "EXAMPLE-password",
   apiKey: "EXAMPLE!Key=Value@123",
   data: "public info"
 };
 
 console.log(sanitize(obj));
-// { username: 'jane', password: 'EXAMPLE-password', apiKey: '******@123', data: 'public info' }
+// { username: 'jane', password: '******word', apiKey: '******@123', data: 'public info' }
 
 // Production code that calls sanitize() directly can ask for a full mask
 console.log(sanitize(obj, { shouldMaskAll: true }));
-// { username: 'jane', password: 'EXAMPLE-password', apiKey: '**********', data: 'public info' }
+// { username: 'jane', password: '**********', apiKey: '**********', data: 'public info' }
 ```
 
 > **Note**: This attempts to sanitize but may miss sensitive information. Avoid logging sensitive data when possible.
 
-> **Note**: Only labels that contain `key`, `secret` or `token`, and `Authorization` values, are masked. See [Sanitize and Obfuscate functions](#sanitize-and-obfuscate-functions) for the value rules, the two mask modes and the input size limit.
+> **Note**: Only the labels listed in [Sanitize and Obfuscate functions](#sanitize-and-obfuscate-functions) are masked. Names that only contain `pass`, `pin` or `otp`, URL user info, free text inside a string and JSON held in a string value are not. That section also covers the value rules, the two mask modes and the input size limit.
 
 ### obfuscate() Function
 

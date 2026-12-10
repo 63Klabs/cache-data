@@ -83,26 +83,42 @@ const SANITIZE_FULL_MASK_NUMBER = "9999999999";
 
 // >! Every repetition below has disjoint alternatives and no nested quantifier, so matching is linear in the input.
 // >! The Label keeps its {0,256} bounds, which are the v1.1.5 fix for the polynomial regular expression alert.
-const SANITIZE_LABEL = String.raw`[a-z0-9_\-]{0,256}(?:key|secret|token)[a-z0-9_\-]{0,256}`;
+// Substring words: matched anywhere in the label
+const SANITIZE_LABEL = String.raw`[a-z0-9_\-]{0,256}(?:key|secret|token|password|passwd|pwd|passphrase|credential|cookie|session|jwt)[a-z0-9_\-]{0,256}`;
+// Exact words: only the whole label. The label must not follow a label character,
+// unless that character ends a \n, \r or \t escape. The end is fixed by what follows a label
+// >! No quantifier. Each lookbehind has a fixed length (1 and 2 characters)
+const SANITIZE_EXACT_LABEL = String.raw`(?:(?<![a-z0-9_\-])|(?<=\\[nrt]))(?:pass|pin|otp)`;
+// Scheme word of an Authorization value and the one whitespace character after it
+const SANITIZE_AUTH_SCHEME = String.raw`[a-z0-9+:_\-\/]{1,1024}\s`;
 // One or more characters of a JSON string body: anything but a quote or backslash, or a backslash pair
 const SANITIZE_JSON_STRING_BODY = String.raw`(?:[^"\\]|\\.)+`;
 const SANITIZE_JSON_NUMBER = String.raw`-?\d+(?:\.\d+)?(?:e[+\-]?\d+)?`;
 const SANITIZE_LITERAL = "(?:null|true|false)";
-
 const SANITIZE_SECRET_PATTERN_SOURCE =
-	String.raw`"?${SANITIZE_LABEL}(?:` +
+	String.raw`"?(?:${SANITIZE_LABEL}|${SANITIZE_EXACT_LABEL})(?:` +
 		// Member: "<label>":"<value>" (whole literal excluded), "<label>":<number>, or "<label>":[ (secret array)
 		String.raw`"\s{0,10}:\s{0,10}(?:"(?!${SANITIZE_LITERAL}")(?<str>${SANITIZE_JSON_STRING_BODY})"|(?<num>${SANITIZE_JSON_NUMBER})|(?<arr>\[))` +
 		// Bare pair inside a string: <label>=<value> or <label>:<value>. Ends at a space, \n, \r, \t, & or the closing quote
 		String.raw`|\s{0,10}[:=]\s{0,10}(?!${SANITIZE_LITERAL}(?:[ "&]|\\[nrt]))(?<bare>(?:[^ "&\\]|\\[^nrt])+)` +
 	`)` +
-	// Authorization: scheme matched as before, the value uses the member string rule
-	String.raw`|"Authorization":"[a-z0-9+:_\-\/]{1,1024}\s(?<auth>${SANITIZE_JSON_STRING_BODY})"`;
+	// Authorization-family member: a name of up to 256 label characters, then "authorization"
+	String.raw`|"[a-z0-9_\-]{0,256}authorization"\s{0,10}:\s{0,10}(?:` +
+		// Scheme value: the scheme word and whitespace stay, the rest uses the member string rule
+		String.raw`"${SANITIZE_AUTH_SCHEME}(?<auth>${SANITIZE_JSON_STRING_BODY})"` +
+		// No scheme word: the whole string (whole literal excluded), a number, or an array
+		String.raw`|"(?!${SANITIZE_LITERAL}")(?<authstr>${SANITIZE_JSON_STRING_BODY})"|(?<authnum>${SANITIZE_JSON_NUMBER})|(?<autharr>\[)` +
+	`)`;
 const SANITIZE_SECRET_PATTERN_FLAGS = "gid";
 
 // One element of a secret array: a string (group 1) or a number or literal (group 2)
 const SANITIZE_ARRAY_ELEMENT_SOURCE = String.raw`"((?:[^"\\]|\\.)*)"|(-?\d+(?:\.\d+)?(?:[eE][+\-]?\d+)?|null|true|false)`;
 const SANITIZE_VALID_JSON_NUMBER = /^-?\d+(?:\.\d+)?(?:[eE][+\-]?\d+)?$/;
+// Helpers for Authorization array elements and the name-tail rescan.
+// No g or y flag, so exec() and test() keep no lastIndex state between calls
+const SANITIZE_AUTH_SCHEME_PREFIX = new RegExp("^" + SANITIZE_AUTH_SCHEME, "i");
+const SANITIZE_WHOLE_LITERAL = /^(?:null|true|false)$/i;
+const SANITIZE_LABEL_CHAR = /[a-z0-9_-]/i;
 
 /**
  * Number of trailing characters obfuscate() keeps with its default options.
@@ -180,6 +196,40 @@ const maskNumberValue = function (numberText, shouldMaskAll) {
 };
 
 /**
+ * Mask one string element of an array under an Authorization-family name.
+ *
+ * Leaves the whole words null, true and false (any case) as they are. Keeps
+ * the scheme word and the whitespace after it when the element has a
+ * non-empty remainder, and masks the remainder. Otherwise masks the whole element.
+ *
+ * @private
+ * @param {string} valueText Element text as written in the JSON text (escapes not decoded)
+ * @param {boolean} shouldMaskAll True for the Full mask
+ * @returns {string} Masked element text
+ */
+const maskAuthorizationValue = function (valueText, shouldMaskAll) {
+	if (SANITIZE_WHOLE_LITERAL.test(valueText)) { return valueText; }
+	const scheme = SANITIZE_AUTH_SCHEME_PREFIX.exec(valueText);
+	if (scheme !== null && scheme[0].length < valueText.length) {
+		return scheme[0] + maskStringValue(valueText.slice(scheme[0].length), shouldMaskAll);
+	}
+	return maskStringValue(valueText, shouldMaskAll);
+};
+/**
+ * Find where the run of label characters that ends just before `end` starts.
+ *
+ * @private
+ * @param {string} text JSON text
+ * @param {number} start Lowest index the run may start at
+ * @param {number} end Index just after the run
+ * @returns {number} Index of the first character of the run, or `end` when the run is empty
+ */
+const labelRunStart = function (text, start, end) {
+	let i = end;
+	while (i > start && SANITIZE_LABEL_CHAR.test(text[i - 1])) { i--; }
+	return i;
+};
+/**
  * Mask each element of a secret array.
  *
  * Reads elements from `start` (just after the `[`). Returns null when the array is empty or
@@ -190,9 +240,10 @@ const maskNumberValue = function (numberText, shouldMaskAll) {
  * @param {number} start Index just after the `[`
  * @param {boolean} shouldMaskAll True for the Full mask
  * @param {RegExp} elementPattern Sticky pattern for one array element
+ * @param {function(string, boolean): string} maskElement Mask for one string element
  * @returns {{text: string, end: number}|null} Masked elements joined by commas, and the index of the closing `]`
  */
-const maskSecretArray = function (text, start, shouldMaskAll, elementPattern) {
+const maskSecretArray = function (text, start, shouldMaskAll, elementPattern, maskElement) {
 	const elements = [];
 	let i = start;
 	for (;;) {
@@ -202,7 +253,7 @@ const maskSecretArray = function (text, start, shouldMaskAll, elementPattern) {
 		i = elementPattern.lastIndex;
 		if (element[1] !== undefined) {
 			// String element. The empty string stays as it is
-			elements.push((element[1] === "") ? "\"\"" : "\"" + maskStringValue(element[1], shouldMaskAll) + "\"");
+			elements.push((element[1] === "") ? "\"\"" : "\"" + maskElement(element[1], shouldMaskAll) + "\"");
 		} else {
 			// Number or literal element becomes a string holding the masked text
 			elements.push("\"" + (shouldMaskAll ? SANITIZE_FULL_MASK : obfuscate(element[2])) + "\"");
@@ -231,10 +282,12 @@ const maskJsonText = function (text, shouldMaskAll) {
 	while ((match = pattern.exec(text)) !== null) {
 		const groups = match.groups;
 		const spans = match.indices.groups;
-		if (groups.arr !== undefined) {
-			const masked = maskSecretArray(text, spans.arr[1], shouldMaskAll, elementPattern);
+		const arrName = (groups.arr !== undefined) ? "arr" : (groups.autharr !== undefined) ? "autharr" : null;
+		if (arrName !== null) {
+			const maskElement = (arrName === "arr") ? maskStringValue : maskAuthorizationValue;
+			const masked = maskSecretArray(text, spans[arrName][1], shouldMaskAll, elementPattern, maskElement);
 			if (masked !== null) {
-				parts.push(text.slice(copiedTo, spans.arr[1]), masked.text);
+				parts.push(text.slice(copiedTo, spans[arrName][1]), masked.text);
 				copiedTo = masked.end;
 				pattern.lastIndex = masked.end;
 			}
@@ -243,19 +296,30 @@ const maskJsonText = function (text, shouldMaskAll) {
 		}
 		let span;
 		let replacement;
-		if (groups.num !== undefined) {
-			span = spans.num;
-			replacement = maskNumberValue(groups.num, shouldMaskAll);
+		let rescanFrom = -1;
+		const numName = (groups.num !== undefined) ? "num" : (groups.authnum !== undefined) ? "authnum" : null;
+		if (numName !== null) {
+			span = spans[numName];
+			replacement = maskNumberValue(groups[numName], shouldMaskAll);
 		} else {
-			const name = (groups.str !== undefined) ? "str" : (groups.bare !== undefined) ? "bare" : "auth";
+			const name = (groups.str !== undefined) ? "str"
+				: (groups.bare !== undefined) ? "bare"
+				: (groups.auth !== undefined) ? "auth"
+				: "authstr";
 			span = spans[name];
 			replacement = maskStringValue(groups[name], shouldMaskAll);
+			// >! A bare value that ends at the closing quote of a member name has consumed the end of the name.
+			// >! Scan the label run at the end of the name again so a label there still masks the member value
+			if (name === "bare" && text[span[1]] === "\"" && text[span[1] + 1] === ":") {
+				rescanFrom = labelRunStart(text, span[0], span[1]);
+			}
 		}
 		// >! Insert the masked text by position. It is never passed to String.replace(),
 		// >! so "$&", "$`", "$'", "$$" and "$1" in a value have no effect and a value that also
 		// >! appears in its key cannot replace the key.
 		parts.push(text.slice(copiedTo, span[0]), replacement);
 		copiedTo = span[1];
+		if (rescanFrom !== -1) { pattern.lastIndex = rescanFrom; }
 	}
 	parts.push(text.slice(copiedTo));
 	return parts.join("");
@@ -265,9 +329,19 @@ const maskJsonText = function (text, shouldMaskAll) {
  * Return a copy of an object with secret values masked, for logging.
  *
  * Masks the value of any object key, and of any `label=value` or `label:value`
- * pair inside a string, whose label contains `key`, `secret` or `token`
- * (case-insensitive). It also masks the value after the scheme word of an
- * `Authorization` member, and each element of an array under such a key.
+ * pair inside a string, whose label contains `key`, `secret`, `token`,
+ * `password`, `passwd`, `pwd`, `passphrase`, `credential`, `cookie`, `session`
+ * or `jwt` (case-insensitive). It also masks the value of a key or pair whose
+ * whole label is `pass`, `pin` or `otp`; a longer name such as `userPin` or
+ * `pin_code` is not matched by this rule. An array under any of these labels
+ * has each element masked.
+ *
+ * For a key whose name ends in `authorization` (case-insensitive), such as
+ * `Authorization`, `x-authorization` or `proxy-authorization`, the scheme word
+ * and the space after it are kept and the rest is masked. A value with no
+ * scheme word is masked whole, and an array under such a key is masked element
+ * by element by the same rule.
+ *
  * A string value is masked up to its closing quote, whatever characters it
  * holds. A `label=value` pair is masked up to the next space, line break, tab,
  * `&` or the end of the string. Empty strings, `null`, `true` and `false` are
@@ -283,8 +357,11 @@ const maskJsonText = function (text, shouldMaskAll) {
  * If the object cannot be stringified or sanitized, the result is
  * `{ message: "Error sanitizing object" }`. sanitize() does not throw.
  *
- * This is a last resort and can miss sensitive data. Labels such as
- * `password`, and JSON held inside a string value, are not masked.
+ * This is a last resort and can miss sensitive data. Names that only contain
+ * `pass`, `pin` or `otp`, a password in a URL such as `https://user:pass@host`,
+ * free text such as `Authorization: Bearer ...` inside a string, and JSON held
+ * inside a string value are not masked. Some non-secret fields are masked, such
+ * as `cookieDomain` and `sessionTimeout`.
  *
  * @param {Object|string} obj - Object to sanitize. A JSON string is parsed first; any other string is wrapped as `{ value: obj }`
  * @param {Object} [options] - Masking options
@@ -293,8 +370,8 @@ const maskJsonText = function (text, shouldMaskAll) {
  * @example
  * // Default (Tail mode): the last characters stay visible
  * const { tools: { sanitize } } = require("@63klabs/cache-data");
- * sanitize({ apiKey: "EXAMPLE!Key=Value@123", user: "jane" });
- * // { apiKey: "******@123", user: "jane" }
+ * sanitize({ apiKey: "EXAMPLE!Key=Value@123", password: "EXAMPLE-password", user: "jane" });
+ * // { apiKey: "******@123", password: "******word", user: "jane" }
  *
  * @example
  * // Full mode, as DebugAndLog uses in production

@@ -148,10 +148,10 @@ describe("sanitize() value rules", () => {
 			expect(sanitize({ u: "token=abcdefghijklmnop\trest" })).toEqual({ u: "token=******mnop\trest" });
 			expect(sanitize({ u: "token=abcdefghijklmnop\rrest" })).toEqual({ u: "token=******mnop\rrest" });
 		});
-		it("does not end at ; or , (cookie values are over-masked)", () => {
-			const obj = { cookie: "x=1; api_token=abc;def,ghi; Path=/" };
-			expect(sanitize(obj)).toEqual({ cookie: "x=1; api_token=*******hi; Path=/" });
-			expect(sanitize(obj, FULL)).toEqual({ cookie: "x=1; api_token=********** Path=/" });
+		it("does not end at ; or ,", () => {
+			const obj = { header: "x=1; api_token=abc;def,ghi; Path=/" };
+			expect(sanitize(obj)).toEqual({ header: "x=1; api_token=*******hi; Path=/" });
+			expect(sanitize(obj, FULL)).toEqual({ header: "x=1; api_token=********** Path=/" });
 		});
 		it("masks through an escaped quote and an escaped backslash", () => {
 			expect(sanitize({ u: "token=ab\"cd!ef rest" })).toEqual({ u: "token=*******!ef rest" });
@@ -204,8 +204,9 @@ describe("sanitize() value rules", () => {
 		it("matches the key case-insensitively", () => {
 			expect(sanitize({ authorization: "Bearer abcdefghijklmnopqrstuvwxyz" })).toEqual({ authorization: "Bearer ******wxyz" });
 		});
-		it("leaves a value with no scheme word unchanged (scheme rule is unchanged)", () => {
-			expect(sanitize({ Authorization: "abcdefghijklmnop" })).toEqual({ Authorization: "abcdefghijklmnop" });
+		it("masks the whole value when there is no scheme word", () => {
+			expect(sanitize({ Authorization: "abcdefghijklmnop" })).toEqual({ Authorization: "******mnop" });
+			expect(sanitize({ Authorization: "abcdefghijklmnop" }, FULL)).toEqual({ Authorization: MASK });
 		});
 	});
 

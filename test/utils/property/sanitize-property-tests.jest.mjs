@@ -1,5 +1,8 @@
 import { describe, it, expect } from "@jest/globals";
 import fc from "fast-check";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { sanitize, obfuscate } from "../../../src/lib/tools/index.js";
 import { sanitizeV141 } from "../../helpers/sanitize-v1-4-1.mjs";
 
@@ -15,6 +18,11 @@ import { sanitizeV141 } from "../../helpers/sanitize-v1-4-1.mjs";
  *  P5 neighbors of a secret are unchanged
  *  P6 sanitize() never returns the error object for a round-trippable object
  *  P7 no more characters of a value are printed than the v1.4.1 implementation printed
+ *
+ * Also holds the generator premise tests of spec
+ * 1-4-2-sanitize-does-not-mask-common-credential-labels: neighborKey has no two
+ * adjacent letters, so it cannot hold a label word or end in "authorization",
+ * and every word on the label lists has at least 2 letters and no digit.
  *
  * Setup: none. Generators are safe by construction (no .filter() on the predicate
  * a property asserts). No seed option is passed to fc.assert; the global FC_SEED
@@ -62,8 +70,13 @@ const oldAllowValue = fc.tuple(DIGIT, fc.stringMatching(/^[a-zA-Z0-9+_:./-]{0,20
 // Array elements the v1.4.1 array pattern handled: no "e", ":" or ","
 const oldArrayElement = fc.tuple(DIGIT, fc.stringMatching(/^[a-df-zA-DF-Z0-9+_./-]{0,40}$/)).map(([d, s]) => d + s);
 
-// Neighbor keys start with a digit and have no "e", so they cannot hold key, secret or token
-const neighborKey = fc.tuple(DIGIT, fc.stringMatching(/^[a-df-z0-9_]{0,10}$/)).map(([d, s]) => d + s);
+// Neighbor keys: a digit, then optionally one letter or "_", repeated. No two letters are adjacent,
+// and every Substring word, Exact word and "authorization" has adjacent letters, so no neighbor key is a Label
+// or an Authorization-family name. Safe by construction; do not replace with a .filter().
+const neighborKey = fc.array(
+	fc.tuple(DIGIT, fc.stringMatching(/^[a-zA-Z_]?$/)),
+	{ minLength: 1, maxLength: 6 }
+).map((pairs) => pairs.map(([digit, letter]) => digit + letter).join(""));
 
 // The map removes = and : by construction. It is not a filter on the predicate any property asserts.
 const neighborValue = fc.oneof(
@@ -222,5 +235,33 @@ describe("sanitize() properties", () => {
 			}),
 			{ numRuns: 100 }
 		);
+	});
+});
+describe("generator premises", () => {
+	const utilsSource = fs.readFileSync(
+		path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../src/lib/tools/utils.js"),
+		"utf8"
+	);
+	const wordsOf = (constName) => {
+		const line = utilsSource.split("\n").find((l) => l.startsWith("const " + constName + " = "));
+		if (line === undefined) { return null; }
+		const group = /\(\?:((?:[a-z]+\|)+[a-z]+)\)/.exec(line);
+		return (group === null) ? null : group[1].split("|");
+	};
+	it("every Substring word and Exact word has at least 2 letters and no digit", () => {
+		const substringWords = wordsOf("SANITIZE_LABEL");
+		const exactWords = wordsOf("SANITIZE_EXACT_LABEL");
+		expect(substringWords).not.toBeNull();
+		expect(exactWords).not.toBeNull();
+		for (const word of [...substringWords, ...exactWords]) {
+			expect(word).toMatch(/^[a-z]{2,}$/);
+		}
+	});
+	it("no neighborKey has two adjacent letters, and authorization does", () => {
+		fc.assert(
+			fc.property(neighborKey, (k) => !/[a-z]{2}/i.test(k)),
+			{ numRuns: 1000 }
+		);
+		expect(/[a-z]{2}/i.test("authorization")).toBe(true);
 	});
 });

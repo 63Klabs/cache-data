@@ -2213,9 +2213,19 @@ export function printMsg(): void;
  * Return a copy of an object with secret values masked, for logging.
  *
  * Masks the value of any object key, and of any `label=value` or `label:value`
- * pair inside a string, whose label contains `key`, `secret` or `token`
- * (case-insensitive). It also masks the value after the scheme word of an
- * `Authorization` member, and each element of an array under such a key.
+ * pair inside a string, whose label contains `key`, `secret`, `token`,
+ * `password`, `passwd`, `pwd`, `passphrase`, `credential`, `cookie`, `session`
+ * or `jwt` (case-insensitive). It also masks the value of a key or pair whose
+ * whole label is `pass`, `pin` or `otp`; a longer name such as `userPin` or
+ * `pin_code` is not matched by this rule. An array under any of these labels
+ * has each element masked.
+ *
+ * For a key whose name ends in `authorization` (case-insensitive), such as
+ * `Authorization`, `x-authorization` or `proxy-authorization`, the scheme word
+ * and the space after it are kept and the rest is masked. A value with no
+ * scheme word is masked whole, and an array under such a key is masked element
+ * by element by the same rule.
+ *
  * A string value is masked up to its closing quote, whatever characters it
  * holds. A `label=value` pair is masked up to the next space, line break, tab,
  * `&` or the end of the string. Empty strings, `null`, `true` and `false` are
@@ -2231,8 +2241,11 @@ export function printMsg(): void;
  * If the object cannot be stringified or sanitized, the result is
  * `{ message: "Error sanitizing object" }`. sanitize() does not throw.
  *
- * This is a last resort and can miss sensitive data. Labels such as
- * `password`, and JSON held inside a string value, are not masked.
+ * This is a last resort and can miss sensitive data. Names that only contain
+ * `pass`, `pin` or `otp`, a password in a URL such as `https://user:pass@host`,
+ * free text such as `Authorization: Bearer ...` inside a string, and JSON held
+ * inside a string value are not masked. Some non-secret fields are masked, such
+ * as `cookieDomain` and `sessionTimeout`.
  *
  * @param obj - Object to sanitize. A JSON string is parsed first; any other string is wrapped as `{ value: obj }`
  * @param options - Masking options
@@ -2240,8 +2253,8 @@ export function printMsg(): void;
  * @returns A sanitized copy of the object, or one of the two message objects described above
  * @example
  * // Default (Tail mode): the last characters stay visible
- * sanitize({ apiKey: "EXAMPLE!Key=Value@123", user: "jane" });
- * // { apiKey: "******@123", user: "jane" }
+ * sanitize({ apiKey: "EXAMPLE!Key=Value@123", password: "EXAMPLE-password", user: "jane" });
+ * // { apiKey: "******@123", password: "******word", user: "jane" }
  *
  * @example
  * // Full mode, as DebugAndLog uses in production
