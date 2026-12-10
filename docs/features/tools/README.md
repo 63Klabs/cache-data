@@ -215,22 +215,25 @@ If you provide `TEMP` as a tag ('temperature' for example) then the log entry wi
 
 ## Sanitize and Obfuscate functions
 
-These functions attempt to scrub items labled as 'secret', 'key', 'token' and 'Authorization' from objects for logging purposes.
+These functions attempt to scrub items labeled as 'secret', 'key', 'token' and 'Authorization' from objects for logging purposes.
 
-Sanitization is also performed on objects passed to the DebugAndLog logging functions.
+Sanitization is also performed on objects passed to the DebugAndLog logging functions. See [DebugAndLog Class](#debugandlog-class) for which mask mode it uses in each environment.
 
 #### Sanitize
 
 You can pass an object to sanitize for logging purposes.
 
-NOTE: This is a tool that attempts to sanitize and may miss sensitive information. Inspect the [regular expression used for performing search](https://regex101.com/r/IJp35p/3) for more information. Care should be taken when logging objects for purposes of debugging.
+> **Warning**: This is a last resort that attempts to sanitize and can miss sensitive information. Labels other than `key`, `secret`, `token` and `Authorization` are not masked (for example `password` and `credential`), and JSON held inside a string value, such as an API Gateway `event.body`, is not masked. Care should be taken when logging objects for purposes of debugging.
 
 What it attempts to do:
 
-- Finds object keys with 'secret', 'key', and 'token' in the name and obfuscates their values.
-- It checks string values for key:value and key=value pairs and obfuscates the value side if the key contains the words 'secret', 'key', or 'token'. For example, parameters in a query string `https://www.example.com?client=435&key=1234EXAMPLE783271234567` would produce `https://www.example.com?client=435&key=******4567`
-- It checks for 'Authentication' object keys and sanitizes the value.
-- It checks for multi-value (arrays) of object keys named with secret, key, or token such as `"Client-Secrets":[123456789,1234567890,90987654321]`
+- Finds object keys with 'secret', 'key', and 'token' in the name (case-insensitive) and obfuscates their values.
+  - A string value is masked up to its closing quote, whatever characters it holds, including spaces and punctuation such as `!`, `@`, `=` and `$`.
+  - A number is replaced with a number of `9` characters so the object still parses.
+  - An empty string, `null`, `true` and `false` are left as they are.
+- It checks string values for `key=value` and `key:value` pairs and obfuscates the value side if the key contains the words 'secret', 'key', or 'token'. The value is masked up to the next space, line break, tab or `&`, or to the end of the string. For example, parameters in a query string `https://www.example.com?client=435&key=1234EXAMPLE783271234567&debug=true` would produce `https://www.example.com?client=435&key=******4567&debug=true`
+- It checks for `Authorization` object keys and obfuscates the value after the scheme word. A value with no scheme word, such as `"abcdefghijklmnop"`, is not masked.
+- It checks for multi-value (arrays) of object keys named with secret, key, or token such as `"Client-Secrets":["123456789","1234567890","90987654321"]` and masks each element. An array that holds an object is left as it is, though secrets nested inside the object are still masked.
 
 ```JavaScript
 const {tools: {sanitize}} = require('@63klabs/cache-data');
@@ -255,7 +258,37 @@ console.log("My Sanitized Object", sanitize(obj));
   headers: { Authorization: 'Basic ******4567' }
 }
 */
+
+// Ask for a full mask, as DebugAndLog does in production
+console.log("My Sanitized Object", sanitize(obj, { shouldMaskAll: true }));
+/* output: My Sanitized Object {
+  secret: '**********',
+  apiKey: '**********',
+  kbToken: '**********',
+  queryString: '?site=456&secret=**********&b=1',
+  headers: { Authorization: 'Basic **********' }
+}
+*/
 ```
+
+##### Mask modes
+
+`sanitize(obj, options)` takes an optional second parameter. `options` is an object with one boolean property, `shouldMaskAll`.
+
+| Mode | Selected by | String value | Number value |
+|------|-------------|--------------|--------------|
+| Tail (default) | `options` missing, or `shouldMaskAll` falsy | The last few characters (at most 25% of the value and at most 6, as `obfuscate()` keeps them), padded with `*` | The last few digits, padded with `9` |
+| Full | `shouldMaskAll` truthy | `**********`, the same for every value, so it shows no character and not the length | `9999999999` |
+
+If the last few characters of a Tail mode value start inside a JSON escape sequence such as `\"` or `\u0001`, the characters of that partial sequence are shown as `*`.
+
+`sanitize()` does not read the environment. A direct caller in production that does not want any part of a secret printed passes `{ shouldMaskAll: true }`. `DebugAndLog` makes the choice for the objects it logs: Full mode when `DebugAndLog.isProduction()` is `true`, and Tail mode otherwise.
+
+`DebugAndLog.isProduction()` is `true` when the first variable that holds `PROD`, `TEST` or `DEV` (checked in the order `CACHE_DATA_ENV`, `DEPLOY_ENVIRONMENT`, `DEPLOY_ENV`, `ENV_TYPE`, `deploy_environment`, `ENV`, `env`, `deployEnvironment`, `ENVIRONMENT`, `environment`) holds `PROD`. It is also `true` when none of them holds one of those values and `NODE_ENV` is not `development`, so an unset or unrecognized environment is treated as production. A `TEST` stage is not production and prints the last few characters of each matched value, so do not keep production-grade secrets in a `TEST` stage that logs objects.
+
+##### Large and unserializable input
+
+If the JSON text of the object is longer than 200,000 characters, `sanitize()` does not sanitize it. It returns `{ message: "Input exceeds maximum allowed length" }` and nothing else, in both modes. If the object cannot be converted to JSON (for example a circular reference or a `BigInt`), it returns `{ message: "Error sanitizing object" }`. `sanitize()` does not throw.
 
 > It is best to avoid logging ANY data that contains sensitive information. While this function provides an extra layer of protection, it should be used sparingly for debugging purposes (not on-going logging) in non-production environments.
 
@@ -412,6 +445,8 @@ const response = await AWS.s3.client.send(command);
 ## DebugAndLog Class
 
 Provides configurable logging with environment-based log levels and automatic sanitization of sensitive data.
+
+Objects passed to the logging functions are sanitized before they are written. In production, and when no environment is set, the object is written in Full mode: every matched value is replaced with `**********` (or `9999999999` for a number) and no character of it is shown. In `DEV` and `TEST` the object is written in Tail mode, which keeps the last few characters of each matched value. Only the object argument is sanitized, not the message string, so do not put a secret in the message. When the Powertools Logger integration is active, the object is passed to the Powertools Logger as `details` and `sanitize()` is not applied. See [Sanitize and Obfuscate functions](#sanitize-and-obfuscate-functions) for the value rules and how production is detected.
 
 ### Log Levels
 
@@ -729,20 +764,26 @@ const password = secrets.get('prod/db/password').sync_getValue();
 Scrub sensitive data from objects for logging:
 
 ```javascript
-const { tools: {sanitize} } = require('@63klabs/cache-data');
+const { tools: {sanitize} } = require("@63klabs/cache-data");
 
 const obj = {
-  username: 'john',
-  password: 'secret123',
-  apiKey: 'key-12345678',
-  data: 'public info'
+  username: "jane",
+  password: "EXAMPLE-password",     // "password" is not a masked label
+  apiKey: "EXAMPLE!Key=Value@123",
+  data: "public info"
 };
 
 console.log(sanitize(obj));
-// { username: 'john', password: '******123', apiKey: '******5678', data: 'public info' }
+// { username: 'jane', password: 'EXAMPLE-password', apiKey: '******@123', data: 'public info' }
+
+// Production code that calls sanitize() directly can ask for a full mask
+console.log(sanitize(obj, { shouldMaskAll: true }));
+// { username: 'jane', password: 'EXAMPLE-password', apiKey: '**********', data: 'public info' }
 ```
 
 > **Note**: This attempts to sanitize but may miss sensitive information. Avoid logging sensitive data when possible.
+
+> **Note**: Only labels that contain `key`, `secret` or `token`, and `Authorization` values, are masked. See [Sanitize and Obfuscate functions](#sanitize-and-obfuscate-functions) for the value rules, the two mask modes and the input size limit.
 
 ### obfuscate() Function
 
@@ -1352,7 +1393,7 @@ A shorter interval shortens the wait in step 3 and the time before a retired val
 ###### Ingress verification limits
 
 - **Not authentication.** The secret proves passage through a distribution configured with it. Anyone who can read the distribution configuration, the secret, or a log that holds the header can present a matching value.
-- **Never log the header or the secret.** The package does not write either value to any log, error message, or object it returns. Your code must not either. `sanitize()` is not a safe way to hide this value: it prints the last four characters of an alphanumeric value, and for a value that contains a character outside `a-z`, `0-9`, `+`, `_`, `:`, `.`, `-`, and `/`, it prints everything after the first such character. Code that logs `event` or `getClientHeaders()` outside `sanitize()` prints the full value.
+- **Never log the header or the secret.** The package does not write either value to any log, error message, or object it returns. Your code must not either. `sanitize()` masks a value under a `secret` label in full when `DebugAndLog` runs in production, and prints its last few characters in `DEV` and `TEST`. It is a last resort and does not mask JSON held inside a string, such as `event.body`, so do not log the value. Code that logs `event` or `getClientHeaders()` outside `sanitize()` prints the full value.
 - **REST API events only.** Like the rest of `ClientRequest`, ingress verification reads REST API (payload format version 1) events. An HTTP API (payload format version 2) event is not supported.
 - **`client.sourceIp`.** `getProps().client.sourceIp` is `identity.sourceIp` exactly as API Gateway gave it, or `null` when it is missing, not a string, or empty (an HTTP API event gives `null`). On an edge-optimized API behind your own CloudFront it is an edge address, not the viewer ([O3](../../cloudfront-notes/README.md#observations)). `CACHE_DATA_TRUSTED_PROXY_HOPS` does not change it, and `client.ip` is unchanged by this feature. For example, `client.ip` can be `198.51.100.10` while `client.sourceIp` is `203.0.113.20`.
 - **Stale containers.** A container can hold an old copy for up to R + 300 seconds after a rotation. See [Rotate the secret](#rotate-the-secret).

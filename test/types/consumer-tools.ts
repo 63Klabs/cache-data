@@ -27,6 +27,7 @@ const majorMinor: string = tools.nodeVerMajorMinor;
 tools.printMsg();
 
 const sanitized: object = tools.sanitize({ apiKey: "secret123" });
+const sanitizedFull: object = tools.sanitize({ apiKey: "EXAMPLE-not-a-key" }, { shouldMaskAll: true });
 const obfuscated: string = tools.obfuscate("mySecretValue", { keep: 4, char: "*", len: 10 });
 const hashed: string = tools.hashThisData("sha256", { name: "test" });
 const hashedWithOptions: string = tools.hashThisData("sha256", "data", { salt: "salt", iterations: 2 });

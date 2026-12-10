@@ -70,173 +70,271 @@ const obfuscate = function(str, options = {}) {
 };
 
 const SANITIZE_MAX_INPUT_LENGTH = 200000; // Adjustable
+const SANITIZE_FULL_MASK = "**********";
+const SANITIZE_FULL_MASK_NUMBER = "9999999999";
 
-const sanitizeInput = function (strObj) {
+/*
+ * Patterns used by sanitize(). They are kept as strings and compiled inside
+ * maskJsonText() so no lastIndex state is shared between calls.
+ *
+ * The text scanned is JSON.stringify() output, so a quoted value is JSON-escaped
+ * (\" \\ \n \uXXXX). A value ends at its terminator, never at a content character.
+ */
 
-	if (typeof strObj !== 'string') {
-		throw new Error('Invalid input');
-	}
+// >! Every repetition below has disjoint alternatives and no nested quantifier, so matching is linear in the input.
+// >! The Label keeps its {0,256} bounds, which are the v1.1.5 fix for the polynomial regular expression alert.
+const SANITIZE_LABEL = String.raw`[a-z0-9_\-]{0,256}(?:key|secret|token)[a-z0-9_\-]{0,256}`;
+// One or more characters of a JSON string body: anything but a quote or backslash, or a backslash pair
+const SANITIZE_JSON_STRING_BODY = String.raw`(?:[^"\\]|\\.)+`;
+const SANITIZE_JSON_NUMBER = String.raw`-?\d+(?:\.\d+)?(?:e[+\-]?\d+)?`;
+const SANITIZE_LITERAL = "(?:null|true|false)";
 
-	// Early length check to prevent ReDoS
-	if (strObj.length > SANITIZE_MAX_INPUT_LENGTH) {
-		let trunc = strObj.substring(0, SANITIZE_MAX_INPUT_LENGTH);
-		strObj = JSON.stringify({message: 'Input exceeds maximum allowed length', truncated_input: trunc});
-	}
+const SANITIZE_SECRET_PATTERN_SOURCE =
+	String.raw`"?${SANITIZE_LABEL}(?:` +
+		// Member: "<label>":"<value>" (whole literal excluded), "<label>":<number>, or "<label>":[ (secret array)
+		String.raw`"\s{0,10}:\s{0,10}(?:"(?!${SANITIZE_LITERAL}")(?<str>${SANITIZE_JSON_STRING_BODY})"|(?<num>${SANITIZE_JSON_NUMBER})|(?<arr>\[))` +
+		// Bare pair inside a string: <label>=<value> or <label>:<value>. Ends at a space, \n, \r, \t, & or the closing quote
+		String.raw`|\s{0,10}[:=]\s{0,10}(?!${SANITIZE_LITERAL}(?:[ "&]|\\[nrt]))(?<bare>(?:[^ "&\\]|\\[^nrt])+)` +
+	`)` +
+	// Authorization: scheme matched as before, the value uses the member string rule
+	String.raw`|"Authorization":"[a-z0-9+:_\-\/]{1,1024}\s(?<auth>${SANITIZE_JSON_STRING_BODY})"`;
+const SANITIZE_SECRET_PATTERN_FLAGS = "gid";
 
-	return strObj;
-}
+// One element of a secret array: a string (group 1) or a number or literal (group 2)
+const SANITIZE_ARRAY_ELEMENT_SOURCE = String.raw`"((?:[^"\\]|\\.)*)"|(-?\d+(?:\.\d+)?(?:[eE][+\-]?\d+)?|null|true|false)`;
+const SANITIZE_VALID_JSON_NUMBER = /^-?\d+(?:\.\d+)?(?:[eE][+\-]?\d+)?$/;
 
 /**
- * Given an object such as a Lambda event which may hold secret keys in the query string or 
- * Authorization headers, it will attempt to find and obfuscate them. It searches for any object keys,
- * string patterns that have 'key', 'secret', or 'token' in the label and obfuscates its value.
- * @param {Object} obj The object to sanitize
- * @returns {Object} A sanitized object
+ * Number of trailing characters obfuscate() keeps with its default options.
+ * Repeats the two lines of obfuscate() that compute `keep`. Property P1 in
+ * test/utils/property/sanitize-property-tests.jest.mjs fails if the two drift.
+ *
+ * @private
+ * @param {number} length Length of the string passed to obfuscate()
+ * @returns {number} Characters kept at the end
  */
-const sanitize = function (obj) {
+const keptTailLength = function (length) {
+	let keep = 4;
+	if ((keep / length) > .25 || length <= 6) { keep = Math.min(Math.ceil(length * .25), 6); }
+	return keep;
+};
 
-	let sanitizedObj = {};
+/**
+ * Replace with `*` the characters of an escape sequence that start before the
+ * tail obfuscate() keeps and end inside it, so the result is valid JSON text
+ * and shows no more of the value than obfuscate() would.
+ *
+ * @private
+ * @param {string} valueText Value text as written in the JSON text (escapes not decoded)
+ * @param {string} obfuscated obfuscate() of valueText
+ * @returns {string} obfuscated, with any partial escape at the start of the tail starred
+ */
+const maskPartialEscape = function (valueText, obfuscated) {
+	const keep = keptTailLength(valueText.length);
+	const tailStart = valueText.length - keep;
+	let chars = null;
+	let i = 0;
+	while (i < tailStart) {
+		let unitLength = 1;
+		if (valueText[i] === "\\") { unitLength = (valueText[i + 1] === "u") ? 6 : 2; }
+		if (i + unitLength > tailStart) {
+			chars = chars || obfuscated.split("");
+			const tailOffset = chars.length - keep;
+			for (let p = tailStart; p < i + unitLength; p++) {
+				chars[tailOffset + (p - tailStart)] = "*";
+			}
+		}
+		i += unitLength;
+	}
+	return (chars === null) ? obfuscated : chars.join("");
+};
+
+/**
+ * Mask the text of a string value.
+ *
+ * @private
+ * @param {string} valueText Value text as written in the JSON text
+ * @param {boolean} shouldMaskAll True for the Full mask, false to keep the last few characters
+ * @returns {string} Masked text
+ */
+const maskStringValue = function (valueText, shouldMaskAll) {
+	// >! Full mode is a constant, so no part of the value and not its length is shown. obfuscate() with keep 0 returns the whole string
+	if (shouldMaskAll) { return SANITIZE_FULL_MASK; }
+	return maskPartialEscape(valueText, obfuscate(valueText));
+};
+
+/**
+ * Mask the text of a number member so the result still parses as a JSON number.
+ *
+ * @private
+ * @param {string} numberText Number as written in the JSON text
+ * @param {boolean} shouldMaskAll True for the Full mask
+ * @returns {string} Masked number text
+ */
+const maskNumberValue = function (numberText, shouldMaskAll) {
+	if (shouldMaskAll) { return SANITIZE_FULL_MASK_NUMBER; }
+	const obfuscated = obfuscate(numberText, { char: "9" });
+	if (SANITIZE_VALID_JSON_NUMBER.test(obfuscated)) { return obfuscated; }
+	// A kept tail such as "+21" or "-7" is not a number. Pad it so the object still parses
+	return obfuscated.replace(/[^0-9]/g, "9");
+};
+
+/**
+ * Mask each element of a secret array.
+ *
+ * Reads elements from `start` (just after the `[`). Returns null when the array is empty or
+ * holds anything but strings, numbers, null, true or false, and nothing is replaced then.
+ *
+ * @private
+ * @param {string} text JSON text
+ * @param {number} start Index just after the `[`
+ * @param {boolean} shouldMaskAll True for the Full mask
+ * @param {RegExp} elementPattern Sticky pattern for one array element
+ * @returns {{text: string, end: number}|null} Masked elements joined by commas, and the index of the closing `]`
+ */
+const maskSecretArray = function (text, start, shouldMaskAll, elementPattern) {
+	const elements = [];
+	let i = start;
+	for (;;) {
+		elementPattern.lastIndex = i;
+		const element = elementPattern.exec(text);
+		if (element === null) { return null; }
+		i = elementPattern.lastIndex;
+		if (element[1] !== undefined) {
+			// String element. The empty string stays as it is
+			elements.push((element[1] === "") ? "\"\"" : "\"" + maskStringValue(element[1], shouldMaskAll) + "\"");
+		} else {
+			// Number or literal element becomes a string holding the masked text
+			elements.push("\"" + (shouldMaskAll ? SANITIZE_FULL_MASK : obfuscate(element[2])) + "\"");
+		}
+		const next = text[i];
+		if (next === ",") { i++; continue; }
+		if (next === "]") { return { text: elements.join(","), end: i }; }
+		return null;
+	}
+};
+
+/**
+ * Mask every secret value in JSON text in one left-to-right pass.
+ *
+ * @private
+ * @param {string} text JSON text from JSON.stringify()
+ * @param {boolean} shouldMaskAll True for the Full mask
+ * @returns {string} JSON text with secret values masked
+ */
+const maskJsonText = function (text, shouldMaskAll) {
+	const pattern = new RegExp(SANITIZE_SECRET_PATTERN_SOURCE, SANITIZE_SECRET_PATTERN_FLAGS);
+	const elementPattern = new RegExp(SANITIZE_ARRAY_ELEMENT_SOURCE, "y");
+	const parts = [];
+	let copiedTo = 0;
+	let match;
+	while ((match = pattern.exec(text)) !== null) {
+		const groups = match.groups;
+		const spans = match.indices.groups;
+		if (groups.arr !== undefined) {
+			const masked = maskSecretArray(text, spans.arr[1], shouldMaskAll, elementPattern);
+			if (masked !== null) {
+				parts.push(text.slice(copiedTo, spans.arr[1]), masked.text);
+				copiedTo = masked.end;
+				pattern.lastIndex = masked.end;
+			}
+			// Not a secret array: scanning continues inside it
+			continue;
+		}
+		let span;
+		let replacement;
+		if (groups.num !== undefined) {
+			span = spans.num;
+			replacement = maskNumberValue(groups.num, shouldMaskAll);
+		} else {
+			const name = (groups.str !== undefined) ? "str" : (groups.bare !== undefined) ? "bare" : "auth";
+			span = spans[name];
+			replacement = maskStringValue(groups[name], shouldMaskAll);
+		}
+		// >! Insert the masked text by position. It is never passed to String.replace(),
+		// >! so "$&", "$`", "$'", "$$" and "$1" in a value have no effect and a value that also
+		// >! appears in its key cannot replace the key.
+		parts.push(text.slice(copiedTo, span[0]), replacement);
+		copiedTo = span[1];
+	}
+	parts.push(text.slice(copiedTo));
+	return parts.join("");
+};
+
+/**
+ * Return a copy of an object with secret values masked, for logging.
+ *
+ * Masks the value of any object key, and of any `label=value` or `label:value`
+ * pair inside a string, whose label contains `key`, `secret` or `token`
+ * (case-insensitive). It also masks the value after the scheme word of an
+ * `Authorization` member, and each element of an array under such a key.
+ * A string value is masked up to its closing quote, whatever characters it
+ * holds. A `label=value` pair is masked up to the next space, line break, tab,
+ * `&` or the end of the string. Empty strings, `null`, `true` and `false` are
+ * left as they are.
+ *
+ * By default each value keeps its last few characters, as obfuscate() does.
+ * When `options.shouldMaskAll` is truthy, every string value becomes
+ * `**********` and every number becomes `9999999999`. DebugAndLog sets
+ * `shouldMaskAll` when `DebugAndLog.isProduction()` is true.
+ *
+ * Input whose JSON text is longer than 200,000 characters is not sanitized.
+ * The result is then `{ message: "Input exceeds maximum allowed length" }`.
+ * If the object cannot be stringified or sanitized, the result is
+ * `{ message: "Error sanitizing object" }`. sanitize() does not throw.
+ *
+ * This is a last resort and can miss sensitive data. Labels such as
+ * `password`, and JSON held inside a string value, are not masked.
+ *
+ * @param {Object|string} obj - Object to sanitize. A JSON string is parsed first; any other string is wrapped as `{ value: obj }`
+ * @param {Object} [options] - Masking options
+ * @param {boolean} [options.shouldMaskAll=false] - Mask every matched value in full instead of keeping its last characters
+ * @returns {Object} A sanitized copy of the object, or one of the two message objects described above
+ * @example
+ * // Default (Tail mode): the last characters stay visible
+ * const { tools: { sanitize } } = require("@63klabs/cache-data");
+ * sanitize({ apiKey: "EXAMPLE!Key=Value@123", user: "jane" });
+ * // { apiKey: "******@123", user: "jane" }
+ *
+ * @example
+ * // Full mode, as DebugAndLog uses in production
+ * sanitize({ apiKey: "EXAMPLE!Key=Value@123", url: "/?a=1&token=EXAMPLE&b=2" }, { shouldMaskAll: true });
+ * // { apiKey: "**********", url: "/?a=1&token=**********&b=2" }
+ */
+const sanitize = function (obj, options) {
 
 	// If obj is already a string, convert it to an object
 	if (typeof obj === 'string') {
 		try {
 			obj = JSON.parse(obj);
-		} catch(e) {
+		} catch (e) {
 			// If it's not JSON, wrap it in an object
 			obj = { value: obj };
 		}
 	}
-	
+
 	try {
+		// >! Read options inside the try: a throwing getter returns the error object, not an exception
+		const shouldMaskAll = (options !== null && typeof options === "object" && Boolean(options.shouldMaskAll));
 
 		// convert object to a string which is much easier to perform a search/replace on and we avoid changing original
-		let strObj = JSON.stringify(obj);
-		
-		/**
-		 * Find and replace secret values for secrets, keys, tokens, and authorization headers
-		 * @param {string} strObj 
-		 * @returns stringified object with secret values replaced (except arrays)
-		 */
-		const sanitizeRoundOne = function (strObj) {
+		const strObj = JSON.stringify(obj);
+		if (typeof strObj !== "string") {
+			return { "message": "Error sanitizing object" };
+		}
 
-			strObj = sanitizeInput(strObj);
+		// >! Oversize input is dropped whole. No part of it is returned, because the scan below is bounded by this limit
+		if (strObj.length > SANITIZE_MAX_INPUT_LENGTH) {
+			return { "message": "Input exceeds maximum allowed length" };
+		}
 
-			/* 
-			This regex will produce 2 groups for each match. 
-			Group 1 will have object key/values and = param value pairs from strings such as query strings.
-			Group 2 will have authorization header keys 
-			View/Edit this regex: https://regex101.com/r/IJp35p/3
-			*/
-			const regex1 = new RegExp(/(?:"?[a-z0-9_\-]{0,256}(?:key|secret|token)[a-z0-9_\-]{0,256}"?\s{0,10}(?::|=)\s{0,10}\"?(?!null|true|false)([a-z0-9+_:\.\-\/]{1,1024})|"Authorization":"[a-z0-9+:_\-\/]{1,1024}\s(.{1,1024}?(?<!\\)(?=")))/, "gi");
-			//const _regex1 = new RegExp(/(?:"?[a-z0-9_\-]{0,256}(?:key|secret|token)[a-z0-9_\-]{0,256}"?\s*(?::|=)\s*\"?(?!null|true|false)([a-z0-9+_:\.\-\/]{1,1024})|"Authorization":"[a-z0-9+:_\-\/]{1,1024}\s([^"]{1,1024}))/, "gi");
-
-			// find matches
-			let matches = strObj.matchAll(regex1);
-
-			/* 
-			We will do a loop, sort, then another loop, 
-			but we don't expect 100s of matches anyway.
-			*/
-
-			// simplify the array of matches
-			let matchList = [];
-			for (const match of matches) {
-				let segment = match[0];
-				let secret = (match[1] !== undefined) ? match[1] : match[2]; // we only expect a result in Group 1 or Group 2, not both
-				matchList.push({ segment, secret});
-			}
-		
-			// sort so we are replacing the largest strings first
-			matchList.sort(function (a, b) {
-				return b.segment.length - a.segment.length;
-			});
-		
-			// Perform replacecements
-			for (const match of matchList) {
-		
-				/* 
-				Determine if we should obfuscate as string or number 
-				If we have an object such as: { pin:37832481234 }
-				We will get a JSON parse error if we replace a number as *****1234
-				So we need to replace it as a number such as 99999991234 so that
-				when it parses from a string back to an object it looks like: { pin:99999991234 }
-				However, we want to treat strings as strings:
-				{ pin:"3783281234" } => { pin:"**********1234" }
-				*/
-
-				// see if character right before secret is : (stringify will place a number right after : without quotes, and we'll ignore =)
-				let obf = (match.segment.charAt(match.segment.length - match.secret.length-1) === ':') 
-					? obfuscate(match.secret, {char: 9}) // pad with 9
-					: obfuscate(match.secret); // pad normally
-		
-				/* 
-				2 steps. Replace secret in match, then replace match in strObj
-				This ensures we keep the stringified object true to form for 
-				converting back to obj
-				*/
-				let str = match.segment.replace(match.secret, obf); // replace secret in match
-				strObj = strObj.replace(match.segment, str); // find the old match and replace it with the new one
-
-			}
-
-			return strObj;
-		};
-		
-		/**
-		 * Find secret, key, and token arrays in stringified object
-		 * @param {string} strObj 
-		 * @returns stringified object with array of secrets replaced
-		 */
-		const sanitizeRoundTwo = function(strObj) {
-
-			strObj = sanitizeInput(strObj);
-
-			/*
-			This regex will grab object keys matching the key|secret|token names which have arrays 
-			https://regex101.com/r/dFNu4x/3
-			*/
-			const regex2 = new RegExp(/\"[a-z0-9_\-]{0,256}(?:key|secret|token)[a-z0-9_\-]{0,256}\":\[([a-z0-9+_:\.\-\/\",]{1,1024})\]/, "gi");
-			const regex3 = new RegExp(/[^,\"]{1,1024}/, "gi");
-
-			// find matches
-			let arrayMatches = strObj.matchAll(regex2);
-
-			// simplify the array of matches
-			let matchList2 = [];
-			for (const match of arrayMatches) {
-				let segment = match[0];
-				let secrets = match[1];
-				matchList2.push({ segment, secrets});
-			}
-
-			// sort so we are replacing the largest strings first
-			matchList2.sort(function (a, b) {
-				return b.segment.length - a.segment.length;
-			});
-
-			for (const match of matchList2) {
-				let secrets = match.secrets.matchAll(regex3);
-				let list = [];
-				for (const secret of secrets) {
-					list.push(obfuscate(secret[0]));
-				}
-				let csv = `"${list.join('","')}"`;
-				let str = match.segment.replace(match.secrets, csv);
-				strObj = strObj.replace(match.segment, str);
-			};
-
-			return strObj;
-		};
-		
-		// convert back to object
-		sanitizedObj = JSON.parse(sanitizeRoundTwo(sanitizeRoundOne(strObj)));
+		// >! JSON.parse() with no reviver is the only parser used on the masked text
+		return JSON.parse(maskJsonText(strObj, shouldMaskAll));
 
 	} catch (error) {
-		//DebugAndLog.error(`Error sanitizing object. Skipping: ${error.message}`, error.stack);
-		sanitizedObj = {"message": "Error sanitizing object"};
+		// >! Do not log or return the error: its message can quote the input, and this runs inside DebugAndLog
+		return { "message": "Error sanitizing object" };
 	}
-		
-	return sanitizedObj;
 };
 
 /**

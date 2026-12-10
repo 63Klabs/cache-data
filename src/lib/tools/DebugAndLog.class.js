@@ -424,6 +424,7 @@ class DebugAndLog {
 	 * Writes a log entry with the specified tag, message, and optional object.
 	 * The format used will be "[TAG] message" or "[TAG] message | object".
 	 * Log level determines whether the entry is actually written to console.
+	 * Objects are passed through `sanitize()`, in Full mode when `isProduction()` is true and in Tail mode otherwise.
 	 * 
 	 * @param {string} tag - Tag that appears first in the log in all caps between square brackets (e.g., [ERROR])
 	 * @param {string} message - The message to be displayed
@@ -514,7 +515,8 @@ class DebugAndLog {
 							FORMAT_WITH_OBJ,
 							safeTag,
 							safeMessage,
-							util.inspect(sanitize(obj), { depth: null })
+							// >! Mask fully in production, and when the environment is unset or unrecognized (it fails safe to PROD)
+							util.inspect(sanitize(obj, { shouldMaskAll: DebugAndLog.isProduction() }), { depth: null })
 						)
 					);
 				} else {

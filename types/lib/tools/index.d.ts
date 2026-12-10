@@ -2210,19 +2210,45 @@ export class CachedParameterSecrets {
 export function printMsg(): void;
 
 /**
- * Given an object such as a Lambda event which may hold secret keys in the
- * query string or Authorization headers, it will attempt to find and obfuscate
- * them. It searches for any object keys or string patterns that have 'key',
- * 'secret', or 'token' in the label and obfuscates its value.
+ * Return a copy of an object with secret values masked, for logging.
  *
- * @param obj - The object to sanitize
- * @returns A sanitized copy of the object with secrets obfuscated
+ * Masks the value of any object key, and of any `label=value` or `label:value`
+ * pair inside a string, whose label contains `key`, `secret` or `token`
+ * (case-insensitive). It also masks the value after the scheme word of an
+ * `Authorization` member, and each element of an array under such a key.
+ * A string value is masked up to its closing quote, whatever characters it
+ * holds. A `label=value` pair is masked up to the next space, line break, tab,
+ * `&` or the end of the string. Empty strings, `null`, `true` and `false` are
+ * left as they are.
+ *
+ * By default each value keeps its last few characters, as obfuscate() does.
+ * When `options.shouldMaskAll` is truthy, every string value becomes
+ * `**********` and every number becomes `9999999999`. DebugAndLog sets
+ * `shouldMaskAll` when `DebugAndLog.isProduction()` is true.
+ *
+ * Input whose JSON text is longer than 200,000 characters is not sanitized.
+ * The result is then `{ message: "Input exceeds maximum allowed length" }`.
+ * If the object cannot be stringified or sanitized, the result is
+ * `{ message: "Error sanitizing object" }`. sanitize() does not throw.
+ *
+ * This is a last resort and can miss sensitive data. Labels such as
+ * `password`, and JSON held inside a string value, are not masked.
+ *
+ * @param obj - Object to sanitize. A JSON string is parsed first; any other string is wrapped as `{ value: obj }`
+ * @param options - Masking options
+ * @param options.shouldMaskAll - Mask every matched value in full instead of keeping its last characters (default false)
+ * @returns A sanitized copy of the object, or one of the two message objects described above
  * @example
- * const event = { queryStringParameters: { apiKey: 'sk-1234567890' } };
- * const safe = sanitize(event);
- * // safe.queryStringParameters.apiKey === '******7890'
+ * // Default (Tail mode): the last characters stay visible
+ * sanitize({ apiKey: "EXAMPLE!Key=Value@123", user: "jane" });
+ * // { apiKey: "******@123", user: "jane" }
+ *
+ * @example
+ * // Full mode, as DebugAndLog uses in production
+ * sanitize({ apiKey: "EXAMPLE!Key=Value@123" }, { shouldMaskAll: true });
+ * // { apiKey: "**********" }
  */
-export function sanitize(obj: object | string): object;
+export function sanitize(obj: object | string, options?: { shouldMaskAll?: boolean }): object;
 
 /**
  * Given a secret string, returns a string padded out at the beginning with '*'

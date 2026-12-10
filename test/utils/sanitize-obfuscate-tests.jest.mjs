@@ -248,8 +248,13 @@ describe("Sanitize and Obfuscate", () => {
 	describe("Sanitize Debug and Log", () => {
 
 		let logSpy, warnSpy, errorSpy;
+		let savedCacheDataEnv;
 
 		beforeEach(() => {
+			// DebugAndLog masks fully in production, so these tail-mode tests run as DEV.
+			// The production versions are in test/logging/debug-and-log-sanitize-integration-tests.jest.mjs
+			savedCacheDataEnv = process.env.CACHE_DATA_ENV;
+			process.env.CACHE_DATA_ENV = "DEV";
 			logSpy = jest.spyOn(console, 'log').mockImplementation();
 			warnSpy = jest.spyOn(console, 'warn').mockImplementation();
 			errorSpy = jest.spyOn(console, 'error').mockImplementation();
@@ -257,6 +262,11 @@ describe("Sanitize and Obfuscate", () => {
 
 		afterEach(() => {
 			jest.restoreAllMocks();
+			if (savedCacheDataEnv === undefined) {
+				delete process.env.CACHE_DATA_ENV;
+			} else {
+				process.env.CACHE_DATA_ENV = savedCacheDataEnv;
+			}
 		});
 
 		it("should sanitize log output", async () => {
