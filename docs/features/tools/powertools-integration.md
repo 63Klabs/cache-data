@@ -1,5 +1,7 @@
 # AWS Lambda Powertools Integration
 
+> **Important**: In v1.3.15 through v1.4.2, @63klabs/cache-data does not start the Powertools integration on its own. Adding the Powertools Layer or installing the packages does not enable it, so the automatic behavior described on this page and the `tools.PowertoolsInit` examples do not apply in these versions. See [#278](https://github.com/63Klabs/cache-data/issues/278).
+
 ## Overview
 
 Starting with v1.3.15, @63klabs/cache-data integrates with [AWS Lambda Powertools for TypeScript](https://docs.powertools.aws.dev/lambda/typescript/latest/) to provide structured JSON logging, enhanced X-Ray tracing with custom subsegments, and CloudWatch EMF metrics. The integration is completely transparent and opt-in — existing users are unaffected unless they install Powertools packages.
@@ -151,6 +153,8 @@ ERROR Request failed: Connection timeout
   "xray_trace_id": "Root=1-abc123-def456;Parent=ghi789;Sampled=1"
 }
 ```
+
+The `details` property holds the object passed to `DebugAndLog`, after `sanitize()`, in the same mode as console output. In production, and when no environment is set, every matched value is fully masked. In `DEV` and `TEST` the last few characters are kept. A string becomes `{ "value": "..." }`, or the parsed and masked value when it holds JSON, and an `Error` object becomes `{}`. With no object, the entry has no `details` property. The message is not sanitized.
 
 ### Log level mapping
 

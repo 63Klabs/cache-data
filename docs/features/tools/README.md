@@ -456,7 +456,7 @@ const response = await AWS.s3.client.send(command);
 
 Provides configurable logging with environment-based log levels and automatic sanitization of sensitive data.
 
-Objects passed to the logging functions are sanitized before they are written. In production, and when no environment is set, the object is written in Full mode: every matched value is replaced with `**********` (or `9999999999` for a number) and no character of it is shown. In `DEV` and `TEST` the object is written in Tail mode, which keeps the last few characters of each matched value. Only the object argument is sanitized, not the message string, so do not put a secret in the message. When the Powertools Logger integration is active, the object is passed to the Powertools Logger as `details` and `sanitize()` is not applied. See [Sanitize and Obfuscate functions](#sanitize-and-obfuscate-functions) for the value rules and how production is detected.
+Objects passed to the logging functions are sanitized before they are written. In production, and when no environment is set, the object is written in Full mode: every matched value is replaced with `**********` (or `9999999999` for a number) and no character of it is shown. In `DEV` and `TEST` the object is written in Tail mode, which keeps the last few characters of each matched value. Only the object argument is sanitized, not the message string, so do not put a secret in the message. When the Powertools Logger integration is active, the object is sanitized the same way and passed to the Powertools Logger as `details`. See [Sanitize and Obfuscate functions](#sanitize-and-obfuscate-functions) for the value rules and how production is detected.
 
 ### Log Levels
 

@@ -147,9 +147,13 @@ class LoggerBridge {
 	 * 
 	 * When the Logger is inactive, this is a safe no-op.
 	 * 
+	 * This method does not sanitize `obj`. The caller passes data that is
+	 * already sanitized: `DebugAndLog.writeLog()` passes the result of
+	 * `sanitize()`, in the same mode as its console output.
+	 * 
 	 * @param {string} level - Powertools log level ("error", "warn", "info", or "debug")
 	 * @param {string} message - Log message
-	 * @param {Object|null} [obj=null] - Additional data to include as `details` property
+	 * @param {Object|null} [obj=null] - Additional data to include as `details` property. Must already be sanitized by the caller
 	 * @example
 	 * // Simple message
 	 * bridge.log("info", "Cache hit for key abc123");

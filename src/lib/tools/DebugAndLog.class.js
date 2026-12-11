@@ -476,7 +476,18 @@ class DebugAndLog {
 
 				if (shouldLog) {
 					const level = LoggerBridgeClass.mapLevel(tagUpper);
-					bridge.log(level, message, obj);
+					// >! Sanitize before the Powertools Logger, with the Console path's call and mode. Full mode in production,
+					// >! and when the environment is unset or unrecognized (it fails safe to PROD). null and undefined pass through
+					let details = obj;
+					if (obj !== null && obj !== undefined) {
+						try {
+							details = sanitize(obj, { shouldMaskAll: DebugAndLog.isProduction() });
+						} catch {
+							// >! Fail closed: drop the object. Do not log or keep the error, because its message can quote the object
+							details = { message: "Error sanitizing object" };
+						}
+					}
+					bridge.log(level, message, details);
 				}
 				return true;
 			}
