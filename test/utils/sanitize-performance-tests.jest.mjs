@@ -13,6 +13,12 @@ import { sanitize } from "../../src/lib/tools/index.js";
  * exact-label rule ("pinpinpi", "&pin="), the Authorization-family name
  * ("x-authorizatio", an array of strings that end in "authorizatio") and member
  * names that hold a bare pair ("pwd=" then a long run).
+ * Spec 1-4-2-sanitize-does-not-mask-the-password-in-a-url-s (Requirement 6.3)
+ * adds cases for the URL user-info rule: "a://" then a long run with no "@",
+ * a run of ":", a run of "@" and a run of JSON backslash pairs; a long letter
+ * run before "://"; "a://x" and "a://key:" repeated; "a://apikey:" then a long
+ * run, repeated (a label rule takes precedence, so every URL is dropped); and
+ * "a://x@" repeated (every URL is accepted).
  * Doubling the input must take less than four times as long. The assertion is
  * a ratio of two timings taken on the same machine, with no absolute time
  * bound, so a slow shared CI runner does not fail it.
@@ -78,7 +84,17 @@ describe("sanitize() time grows linearly with input size", () => {
 		["x-authorizatio repeated", (k) => ({ value: "x-authorizatio".repeat(k) }), 6000, 12000],
 		["array of 240 a then authorizatio", (k) => ({ items: Array.from({ length: k }, () => "a".repeat(240) + "authorizatio") }), 175, 350],
 		["one member name pwd= then a long run of a", (k) => ({ ["pwd=" + "a".repeat(k)]: "v" }), 90000, 180000],
-		["member names pwd= then 250 a", (k) => Object.fromEntries(Array.from({ length: k }, (_, i) => ["pwd=" + "a".repeat(250) + i, 1])), 350, 700]
+		["member names pwd= then 250 a", (k) => Object.fromEntries(Array.from({ length: k }, (_, i) => ["pwd=" + "a".repeat(250) + i, 1])), 350, 700],
+		// Added by spec 1-4-2-sanitize-does-not-mask-the-password-in-a-url-s (Requirement 6.3)
+		["a:// then a long run with no @", (k) => ({ value: "a://" + "x".repeat(k) }), 90000, 180000],
+		["a:// then a run of :", (k) => ({ value: "a://" + ":".repeat(k) }), 90000, 180000],
+		["a:// then a run of @", (k) => ({ value: "a://" + "@".repeat(k) }), 90000, 180000],
+		["a:// then a run of JSON backslash pairs", (k) => ({ value: "a://" + "\\".repeat(k) }), 45000, 90000],
+		["a long letter run before ://", (k) => ({ value: "a".repeat(k) + "://u:p@h" }), 90000, 180000],
+		["a://x repeated", (k) => ({ value: "a://x".repeat(k) }), 18000, 36000],
+		["a://key: repeated", (k) => ({ value: "a://key:".repeat(k) }), 11000, 22000],
+		["a://apikey: then a long run, repeated (precedence)", (k) => ({ value: ("a://apikey:" + "b".repeat(250) + "@h/ ").repeat(k) }), 340, 680],
+		["a://x@ repeated (every URL accepted)", (k) => ({ value: "a://x@".repeat(k) }), 15000, 30000]
 	];
 
 	it.each(cases)("%s: doubling the input takes less than four times as long", (name, build, small, large) => {

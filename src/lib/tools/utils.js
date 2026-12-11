@@ -95,6 +95,12 @@ const SANITIZE_AUTH_SCHEME = String.raw`[a-z0-9+:_\-\/]{1,1024}\s`;
 const SANITIZE_JSON_STRING_BODY = String.raw`(?:[^"\\]|\\.)+`;
 const SANITIZE_JSON_NUMBER = String.raw`-?\d+(?:\.\d+)?(?:e[+\-]?\d+)?`;
 const SANITIZE_LITERAL = "(?:null|true|false)";
+// URL user info: a scheme of 1 to 32 characters, "://", then the user info up to the last "@" of the run.
+// The run ends at / ? # " or whitespace, or at a \n \r \t \" escape. Other escape pairs are consumed whole
+// >! One start per scheme: the lookbehind rejects a start that follows a scheme character.
+// >! The two user info alternatives are disjoint (only the second starts with \), and the run stops at /,
+// >! so runs from different starts do not overlap and matching stays linear
+const SANITIZE_URL_USERINFO = String.raw`(?<![a-z0-9+.\-])[a-z][a-z0-9+.\-]{0,31}://(?<userinfo>(?:[^/?#\s"\\]|\\[^nrt"])*)@`;
 const SANITIZE_SECRET_PATTERN_SOURCE =
 	String.raw`"?(?:${SANITIZE_LABEL}|${SANITIZE_EXACT_LABEL})(?:` +
 		// Member: "<label>":"<value>" (whole literal excluded), "<label>":<number>, or "<label>":[ (secret array)
@@ -108,7 +114,9 @@ const SANITIZE_SECRET_PATTERN_SOURCE =
 		String.raw`"${SANITIZE_AUTH_SCHEME}(?<auth>${SANITIZE_JSON_STRING_BODY})"` +
 		// No scheme word: the whole string (whole literal excluded), a number, or an array
 		String.raw`|"(?!${SANITIZE_LITERAL}")(?<authstr>${SANITIZE_JSON_STRING_BODY})"|(?<authnum>${SANITIZE_JSON_NUMBER})|(?<autharr>\[)` +
-	`)`;
+	`)` +
+	// URL user info in any string, tried after the label rules at the same position
+	`|${SANITIZE_URL_USERINFO}`;
 const SANITIZE_SECRET_PATTERN_FLAGS = "gid";
 
 // One element of a secret array: a string (group 1) or a number or literal (group 2)
@@ -278,10 +286,29 @@ const maskJsonText = function (text, shouldMaskAll) {
 	const elementPattern = new RegExp(SANITIZE_ARRAY_ELEMENT_SOURCE, "y");
 	const parts = [];
 	let copiedTo = 0;
-	let match;
-	while ((match = pattern.exec(text)) !== null) {
+	// A match found ahead of time by the URL precedence check, or undefined when there is none.
+	// >! A failed exec() resets lastIndex to 0, so a null result is held too, never thrown away
+	let held;
+	for (;;) {
+		const match = (held !== undefined) ? held : pattern.exec(text);
+		held = undefined;
+		if (match === null) { break; }
 		const groups = match.groups;
 		const spans = match.indices.groups;
+		if (groups.userinfo !== undefined) {
+			// >! Precedence: find the next match from the character after the scheme start. If it starts
+			// >! before the @ that ends the user info, a label rule starts inside the URL span, so the URL
+			// >! match is dropped and the label rules give today's output. No URL can start inside the span
+			const atIndex = spans.userinfo[1];
+			pattern.lastIndex = match.index + 1;
+			held = pattern.exec(text);
+			if (held !== null && held.index < atIndex) { continue; }
+			if (spans.userinfo[0] < atIndex) {
+				parts.push(text.slice(copiedTo, spans.userinfo[0]), maskStringValue(groups.userinfo, shouldMaskAll));
+				copiedTo = atIndex;
+			}
+			continue;
+		}
 		const arrName = (groups.arr !== undefined) ? "arr" : (groups.autharr !== undefined) ? "autharr" : null;
 		if (arrName !== null) {
 			const maskElement = (arrName === "arr") ? maskStringValue : maskAuthorizationValue;
@@ -347,10 +374,23 @@ const maskJsonText = function (text, shouldMaskAll) {
  * `&` or the end of the string. Empty strings, `null`, `true` and `false` are
  * left as they are.
  *
+ * Masks the user info of a URL written as `scheme://user:password@host` in
+ * any string value, whatever its key, including a URL inside free text or
+ * inside JSON held in a string. Any scheme of up to 32 characters is matched,
+ * such as `https`, `postgres`, `mongodb+srv` and `redis`. The user name and
+ * the password are masked together as one value, up to the last `@` before
+ * the host, in the selected mode. A user info with no `:`, such as a token
+ * used as the user name, is masked too. The scheme, host, port, path, query
+ * and fragment are kept. When the scheme or the user info holds a label pair
+ * listed above, such as `apikey:` in `https://apikey:...@host`, the label rule
+ * masks the URL instead, as it did before.
+ *
  * By default each value keeps its last few characters, as obfuscate() does.
- * When `options.shouldMaskAll` is truthy, every string value becomes
- * `**********` and every number becomes `9999999999`. DebugAndLog sets
- * `shouldMaskAll` when `DebugAndLog.isProduction()` is true.
+ * In a URL these are the last characters of the user info, which come from
+ * the password when there is one. When `options.shouldMaskAll` is truthy,
+ * every string value becomes `**********` and every number becomes
+ * `9999999999`. DebugAndLog sets `shouldMaskAll` when
+ * `DebugAndLog.isProduction()` is true.
  *
  * Input whose JSON text is longer than 200,000 characters is not sanitized.
  * The result is then `{ message: "Input exceeds maximum allowed length" }`.
@@ -358,10 +398,13 @@ const maskJsonText = function (text, shouldMaskAll) {
  * `{ message: "Error sanitizing object" }`. sanitize() does not throw.
  *
  * This is a last resort and can miss sensitive data. Names that only contain
- * `pass`, `pin` or `otp`, a password in a URL such as `https://user:pass@host`,
- * free text such as `Authorization: Bearer ...` inside a string, and JSON held
- * inside a string value are not masked. Some non-secret fields are masked, such
- * as `cookieDomain` and `sessionTimeout`.
+ * `pass`, `pin` or `otp`, URLs with no `scheme://` (such as `//user:pass@host`,
+ * `user:pass@host` and `git@host:org/repo`), a URL user info that holds a
+ * literal `"`, credentials in a URL path or fragment, free text such as
+ * `Authorization: Bearer ...` inside a string, and labelled values in JSON
+ * held inside a string value are not masked. Some non-secret values are
+ * masked, such as `cookieDomain`, `sessionTimeout` and the user name in a
+ * database URL.
  *
  * @param {Object|string} obj - Object to sanitize. A JSON string is parsed first; any other string is wrapped as `{ value: obj }`
  * @param {Object} [options] - Masking options
@@ -377,6 +420,11 @@ const maskJsonText = function (text, shouldMaskAll) {
  * // Full mode, as DebugAndLog uses in production
  * sanitize({ apiKey: "EXAMPLE!Key=Value@123", url: "/?a=1&token=EXAMPLE&b=2" }, { shouldMaskAll: true });
  * // { apiKey: "**********", url: "/?a=1&token=**********&b=2" }
+ *
+ * @example
+ * // URL user info is masked under any key. The host and path stay readable
+ * sanitize({ databaseUrl: "postgres://app:EXAMPLE-pw@db.example.com:5432/app" });
+ * // { databaseUrl: "postgres://******E-pw@db.example.com:5432/app" }
  */
 const sanitize = function (obj, options) {
 

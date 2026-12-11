@@ -2231,10 +2231,23 @@ export function printMsg(): void;
  * `&` or the end of the string. Empty strings, `null`, `true` and `false` are
  * left as they are.
  *
+ * Masks the user info of a URL written as `scheme://user:password@host` in
+ * any string value, whatever its key, including a URL inside free text or
+ * inside JSON held in a string. Any scheme of up to 32 characters is matched,
+ * such as `https`, `postgres`, `mongodb+srv` and `redis`. The user name and
+ * the password are masked together as one value, up to the last `@` before
+ * the host, in the selected mode. A user info with no `:`, such as a token
+ * used as the user name, is masked too. The scheme, host, port, path, query
+ * and fragment are kept. When the scheme or the user info holds a label pair
+ * listed above, such as `apikey:` in `https://apikey:...@host`, the label rule
+ * masks the URL instead, as it did before.
+ *
  * By default each value keeps its last few characters, as obfuscate() does.
- * When `options.shouldMaskAll` is truthy, every string value becomes
- * `**********` and every number becomes `9999999999`. DebugAndLog sets
- * `shouldMaskAll` when `DebugAndLog.isProduction()` is true.
+ * In a URL these are the last characters of the user info, which come from
+ * the password when there is one. When `options.shouldMaskAll` is truthy,
+ * every string value becomes `**********` and every number becomes
+ * `9999999999`. DebugAndLog sets `shouldMaskAll` when
+ * `DebugAndLog.isProduction()` is true.
  *
  * Input whose JSON text is longer than 200,000 characters is not sanitized.
  * The result is then `{ message: "Input exceeds maximum allowed length" }`.
@@ -2242,10 +2255,13 @@ export function printMsg(): void;
  * `{ message: "Error sanitizing object" }`. sanitize() does not throw.
  *
  * This is a last resort and can miss sensitive data. Names that only contain
- * `pass`, `pin` or `otp`, a password in a URL such as `https://user:pass@host`,
- * free text such as `Authorization: Bearer ...` inside a string, and JSON held
- * inside a string value are not masked. Some non-secret fields are masked, such
- * as `cookieDomain` and `sessionTimeout`.
+ * `pass`, `pin` or `otp`, URLs with no `scheme://` (such as `//user:pass@host`,
+ * `user:pass@host` and `git@host:org/repo`), a URL user info that holds a
+ * literal `"`, credentials in a URL path or fragment, free text such as
+ * `Authorization: Bearer ...` inside a string, and labelled values in JSON
+ * held inside a string value are not masked. Some non-secret values are
+ * masked, such as `cookieDomain`, `sessionTimeout` and the user name in a
+ * database URL.
  *
  * @param obj - Object to sanitize. A JSON string is parsed first; any other string is wrapped as `{ value: obj }`
  * @param options - Masking options
@@ -2260,6 +2276,11 @@ export function printMsg(): void;
  * // Full mode, as DebugAndLog uses in production
  * sanitize({ apiKey: "EXAMPLE!Key=Value@123" }, { shouldMaskAll: true });
  * // { apiKey: "**********" }
+ *
+ * @example
+ * // URL user info is masked under any key. The host and path stay readable
+ * sanitize({ databaseUrl: "postgres://app:EXAMPLE-pw@db.example.com:5432/app" });
+ * // { databaseUrl: "postgres://******E-pw@db.example.com:5432/app" }
  */
 export function sanitize(obj: object | string, options?: { shouldMaskAll?: boolean }): object;
 

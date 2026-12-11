@@ -24,6 +24,10 @@ import { sanitizeV141 } from "../../helpers/sanitize-v1-4-1.mjs";
  * adjacent letters, so it cannot hold a label word or end in "authorization",
  * and every word on the label lists has at least 2 letters and no digit.
  *
+ * Also holds the generator premise test of spec
+ * 1-4-2-sanitize-does-not-mask-the-password-in-a-url-s: no neighborValue string
+ * contains ":", so P5 cannot draw a URL and the URL user-info rule never changes a neighbor.
+ *
  * Setup: none. Generators are safe by construction (no .filter() on the predicate
  * a property asserts). No seed option is passed to fc.assert; the global FC_SEED
  * hook (test/setup/fast-check-seed.mjs) seeds every call. All values are made up.
@@ -263,5 +267,11 @@ describe("generator premises", () => {
 			{ numRuns: 1000 }
 		);
 		expect(/[a-z]{2}/i.test("authorization")).toBe(true);
+	});
+	it("no neighborValue string contains \":\", so P5 cannot draw a URL", () => {
+		fc.assert(
+			fc.property(neighborValue, (value) => typeof value !== "string" || !value.includes(":")),
+			{ numRuns: 1000 }
+		);
 	});
 });

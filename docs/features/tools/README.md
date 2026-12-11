@@ -215,7 +215,7 @@ If you provide `TEMP` as a tag ('temperature' for example) then the log entry wi
 
 ## Sanitize and Obfuscate functions
 
-These functions attempt to scrub values whose labels look like credentials (see the list below) and `Authorization`-style headers from objects for logging purposes.
+These functions attempt to scrub values whose labels look like credentials (see the list below), `Authorization`-style headers and the user info of URLs from objects for logging purposes.
 
 Sanitization is also performed on objects passed to the DebugAndLog logging functions. See [DebugAndLog Class](#debugandlog-class) for which mask mode it uses in each environment.
 
@@ -223,7 +223,7 @@ Sanitization is also performed on objects passed to the DebugAndLog logging func
 
 You can pass an object to sanitize for logging purposes.
 
-> **Warning**: This is a last resort that attempts to sanitize and can miss sensitive information. Names that only contain `pass`, `pin` or `otp` (for example `userPin` and `pin_code`), a password in a URL such as `https://user:pass@host`, free text such as `Authorization: Bearer ...` inside a string, and JSON held inside a string value, such as an API Gateway `event.body`, are not masked. Care should be taken when logging objects for purposes of debugging.
+> **Warning**: This is a last resort that attempts to sanitize and can miss sensitive information. Names that only contain `pass`, `pin` or `otp` (for example `userPin` and `pin_code`), URLs with no `scheme://` (such as `//user:pass@host`, `user:pass@host` and `git@host:org/repo`), a URL user info that holds a literal `"`, credentials in a URL path or fragment, free text such as `Authorization: Bearer ...` inside a string, and labelled values in JSON held inside a string value, such as an API Gateway `event.body`, are not masked. URLs inside such a string are masked. Care should be taken when logging objects for purposes of debugging.
 
 What it attempts to do:
 
@@ -232,6 +232,7 @@ What it attempts to do:
   - A number is replaced with a number of `9` characters so the object still parses.
   - An empty string, `null`, `true` and `false` are left as they are.
 - It checks string values for `key=value` and `key:value` pairs and obfuscates the value side if the label follows the same two rules as an object key (a listed word inside the label, or a label that is exactly `pass`, `pin` or `otp`). The value is masked up to the next space, line break, tab or `&`, or to the end of the string. For example, parameters in a query string `https://www.example.com?client=435&key=1234EXAMPLE783271234567&debug=true` would produce `https://www.example.com?client=435&key=******4567&debug=true`, and `https://www.example.com?client=435&pin=1234&debug=true` would produce `https://www.example.com?client=435&pin=*********4&debug=true`
+- It checks string values for URLs written as `scheme://user:password@host`, with any scheme such as `https`, `postgres`, `mongodb+srv` or `redis`, under any key and inside free text. The user name and password are masked together as one value, up to the last `@` before the host. The scheme, host, port, path, query and fragment are kept. For example `postgres://app:EXAMPLE-pw@db.example.com:5432/app` produces `postgres://******E-pw@db.example.com:5432/app`, and `postgres://**********@db.example.com:5432/app` in Full mode. A token used as the user name, as in `https://ghp_EXAMPLE123456@github.com/o/r.git`, is masked too. The database user name in a URL is masked in every environment. When the scheme or the user info holds a listed label pair, such as `https://apikey:...@host`, the `key=value` rule applies instead and masks from the label to the end of the pair, as before.
 - It checks for object keys whose name ends in `authorization` (case-insensitive), such as `Authorization`, `x-authorization`, `proxy-authorization` and `X-Forwarded-Authorization`. The scheme word and the space after it are kept and the rest of the value is obfuscated. A value with no scheme word, such as a raw API key or a JWT (`"abcdefghijklmnop"`), is masked whole. A key such as `authorizationType` is not matched. An array under such a key, such as `multiValueHeaders.Authorization` in an API Gateway REST event, is masked element by element by the same rule. In an `Authorization` array, an empty string and the strings `"null"`, `"true"` and `"false"` stay as they are, and an array that holds an object is left as it is.
 - It checks for multi-value (arrays) of object keys with a listed label such as `"Client-Secrets":["123456789","1234567890","90987654321"]` and masks each element. This covers the `set-cookie` header array and the `cookies` array of an API Gateway payload format 2.0 event. An array that holds an object is left as it is, though secrets nested inside the object are still masked.
 - A `cookie` or `set-cookie` value is masked whole. There is no per-pair rule, so a `Cookie` header that holds several pairs is masked from its first character to its closing quote.
@@ -246,6 +247,7 @@ const obj = {
 	apiKey: "123456-EXAMPLE-123456789bcea",
 	kbToken: "ABCD-EXAMPLE-12345678901234567890",
 	queryString: "?site=456&secret=12345EXAMPLE123456&b=1",
+	databaseUrl: "postgres://app:EXAMPLE-pw@db.example.com:5432/app",
 	headers: {
 		Authorization: "Basic someBase64EXAMPLE1234567"
 	}
@@ -257,6 +259,7 @@ console.log("My Sanitized Object", sanitize(obj));
   apiKey: '******bcea',
   kbToken: '******7890',
   queryString: '?site=456&secret=******3456&b=1',
+  databaseUrl: 'postgres://******E-pw@db.example.com:5432/app',
   headers: { Authorization: 'Basic ******4567' }
 }
 */
@@ -268,6 +271,7 @@ console.log("My Sanitized Object", sanitize(obj, { shouldMaskAll: true }));
   apiKey: '**********',
   kbToken: '**********',
   queryString: '?site=456&secret=**********&b=1',
+  databaseUrl: 'postgres://**********@db.example.com:5432/app',
   headers: { Authorization: 'Basic **********' }
 }
 */
@@ -285,6 +289,7 @@ console.log("My Sanitized Object", sanitize(obj, { shouldMaskAll: true }));
 If the last few characters of a Tail mode value start inside a JSON escape sequence such as `\"` or `\u0001`, the characters of that partial sequence are shown as `*`.
 
 Tail mode shows the last digit of a 4-digit PIN and the last 2 digits of a 6-digit code, as it does for any short value, so `DEV` and `TEST` stages print them. Production (Full mode) shows none.
+In a URL, Tail mode keeps the last few characters of the user info, which come from the password when there is one, so `DEV` and `TEST` stages print them. Production (Full mode) shows none.
 `sanitize()` does not read the environment. A direct caller in production that does not want any part of a secret printed passes `{ shouldMaskAll: true }`. `DebugAndLog` makes the choice for the objects it logs: Full mode when `DebugAndLog.isProduction()` is `true`, and Tail mode otherwise.
 
 `DebugAndLog.isProduction()` is `true` when the first variable that holds `PROD`, `TEST` or `DEV` (checked in the order `CACHE_DATA_ENV`, `DEPLOY_ENVIRONMENT`, `DEPLOY_ENV`, `ENV_TYPE`, `deploy_environment`, `ENV`, `env`, `deployEnvironment`, `ENVIRONMENT`, `environment`) holds `PROD`. It is also `true` when none of them holds one of those values and `NODE_ENV` is not `development`, so an unset or unrecognized environment is treated as production. A `TEST` stage is not production and prints the last few characters of each matched value, so do not keep production-grade secrets in a `TEST` stage that logs objects.
@@ -786,7 +791,7 @@ console.log(sanitize(obj, { shouldMaskAll: true }));
 
 > **Note**: This attempts to sanitize but may miss sensitive information. Avoid logging sensitive data when possible.
 
-> **Note**: Only the labels listed in [Sanitize and Obfuscate functions](#sanitize-and-obfuscate-functions) are masked. Names that only contain `pass`, `pin` or `otp`, URL user info, free text inside a string and JSON held in a string value are not. That section also covers the value rules, the two mask modes and the input size limit.
+> **Note**: Only the labels and URL user info described in [Sanitize and Obfuscate functions](#sanitize-and-obfuscate-functions) are masked. Names that only contain `pass`, `pin` or `otp`, URLs with no `scheme://`, free text inside a string and labelled values in JSON held in a string value are not. That section also covers the value rules, the two mask modes and the input size limit.
 
 ### obfuscate() Function
 
@@ -1396,7 +1401,7 @@ A shorter interval shortens the wait in step 3 and the time before a retired val
 ###### Ingress verification limits
 
 - **Not authentication.** The secret proves passage through a distribution configured with it. Anyone who can read the distribution configuration, the secret, or a log that holds the header can present a matching value.
-- **Never log the header or the secret.** The package does not write either value to any log, error message, or object it returns. Your code must not either. `sanitize()` masks a value under a `secret` label in full when `DebugAndLog` runs in production, and prints its last few characters in `DEV` and `TEST`. It is a last resort and does not mask JSON held inside a string, such as `event.body`, so do not log the value. Code that logs `event` or `getClientHeaders()` outside `sanitize()` prints the full value.
+- **Never log the header or the secret.** The package does not write either value to any log, error message, or object it returns. Your code must not either. `sanitize()` masks a value under a `secret` label in full when `DebugAndLog` runs in production, and prints its last few characters in `DEV` and `TEST`. It is a last resort and does not mask labelled values in JSON held inside a string, such as `event.body`, so do not log the value. Code that logs `event` or `getClientHeaders()` outside `sanitize()` prints the full value.
 - **REST API events only.** Like the rest of `ClientRequest`, ingress verification reads REST API (payload format version 1) events. An HTTP API (payload format version 2) event is not supported.
 - **`client.sourceIp`.** `getProps().client.sourceIp` is `identity.sourceIp` exactly as API Gateway gave it, or `null` when it is missing, not a string, or empty (an HTTP API event gives `null`). On an edge-optimized API behind your own CloudFront it is an edge address, not the viewer ([O3](../../cloudfront-notes/README.md#observations)). `CACHE_DATA_TRUSTED_PROXY_HOPS` does not change it, and `client.ip` is unchanged by this feature. For example, `client.ip` can be `198.51.100.10` while `client.sourceIp` is `203.0.113.20`.
 - **Stale containers.** A container can hold an old copy for up to R + 300 seconds after a rotation. See [Rotate the secret](#rotate-the-secret).
