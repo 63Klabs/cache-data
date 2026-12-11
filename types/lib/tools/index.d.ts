@@ -2242,6 +2242,16 @@ export function printMsg(): void;
  * listed above, such as `apikey:` in `https://apikey:...@host`, the label rule
  * masks the URL instead, as it did before.
  *
+ * A string value that holds a JSON object or array, such as an API Gateway
+ * `event.body`, is parsed and masked with the same rules and mode as a
+ * top-level object, then put back as a string. JSON inside such a string is
+ * followed too, up to 3 levels deep, such as the SNS `Message` inside an SQS
+ * record `body`. At most 1,000 such strings are parsed per call; a string is
+ * counted only when it holds a listed word, `authorization`, `://`, a
+ * backslash or an unpaired UTF-16 surrogate. A string with nothing masked is
+ * kept as it was, byte for byte. A string with something masked is written as
+ * compact JSON, so its whitespace and escape forms can change.
+ *
  * By default each value keeps its last few characters, as obfuscate() does.
  * In a URL these are the last characters of the user info, which come from
  * the password when there is one. When `options.shouldMaskAll` is truthy,
@@ -2258,10 +2268,12 @@ export function printMsg(): void;
  * `pass`, `pin` or `otp`, URLs with no `scheme://` (such as `//user:pass@host`,
  * `user:pass@host` and `git@host:org/repo`), a URL user info that holds a
  * literal `"`, credentials in a URL path or fragment, free text such as
- * `Authorization: Bearer ...` inside a string, and labelled values in JSON
- * held inside a string value are not masked. Some non-secret values are
- * masked, such as `cookieDomain`, `sessionTimeout` and the user name in a
- * database URL.
+ * `Authorization: Bearer ...` inside a string, JSON inside free text (such as
+ * an error message that quotes a response), base64 bodies, multipart form
+ * bodies, JSON strings deeper than 3 levels or past the 1,000-string limit,
+ * and an earlier member of a duplicated member name inside a JSON string are
+ * not masked. Some non-secret values are masked, such as `cookieDomain`,
+ * `sessionTimeout` and the user name in a database URL.
  *
  * @param obj - Object to sanitize. A JSON string is parsed first; any other string is wrapped as `{ value: obj }`
  * @param options - Masking options
@@ -2281,6 +2293,11 @@ export function printMsg(): void;
  * // URL user info is masked under any key. The host and path stay readable
  * sanitize({ databaseUrl: "postgres://app:EXAMPLE-pw@db.example.com:5432/app" });
  * // { databaseUrl: "postgres://******E-pw@db.example.com:5432/app" }
+ *
+ * @example
+ * // JSON held in a string, such as an API Gateway event.body, is masked too
+ * sanitize({ body: JSON.stringify({ username: "jane", password: "EXAMPLE-password" }) });
+ * // { body: '{"username":"jane","password":"******word"}' }
  */
 export function sanitize(obj: object | string, options?: { shouldMaskAll?: boolean }): object;
 

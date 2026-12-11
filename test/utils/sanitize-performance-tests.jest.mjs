@@ -19,6 +19,14 @@ import { sanitize } from "../../src/lib/tools/index.js";
  * run before "://"; "a://x" and "a://key:" repeated; "a://apikey:" then a long
  * run, repeated (a label rule takes precedence, so every URL is dropped); and
  * "a://x@" repeated (every URL is accepted).
+ * Spec 1-4-2-sanitize-does-not-mask-a-secret-inside-a-json (Requirements 10.3
+ * and 10.7) adds cases for string values that hold JSON: many JSON strings
+ * with a label word and many with no label word (skipped); many strings that
+ * fail to parse; one large JSON string; nesting at the Depth limit; one string
+ * value and many string values that hold a run of JSON whitespace, each with
+ * and without a "{" after the run; JSON strings with a token past the
+ * Candidate budget; and number literals that grow when made canonical ("1e20"
+ * repeated in one body).
  * Doubling the input must take less than four times as long. The assertion is
  * a ratio of two timings taken on the same machine, with no absolute time
  * bound, so a slow shared CI runner does not fail it.
@@ -94,7 +102,19 @@ describe("sanitize() time grows linearly with input size", () => {
 		["a://x repeated", (k) => ({ value: "a://x".repeat(k) }), 18000, 36000],
 		["a://key: repeated", (k) => ({ value: "a://key:".repeat(k) }), 11000, 22000],
 		["a://apikey: then a long run, repeated (precedence)", (k) => ({ value: ("a://apikey:" + "b".repeat(250) + "@h/ ").repeat(k) }), 340, 680],
-		["a://x@ repeated (every URL accepted)", (k) => ({ value: "a://x@".repeat(k) }), 15000, 30000]
+		["a://x@ repeated (every URL accepted)", (k) => ({ value: "a://x@".repeat(k) }), 15000, 30000],
+		// Added by spec 1-4-2-sanitize-does-not-mask-a-secret-inside-a-json (Requirements 10.3 and 10.7)
+		["many JSON strings with a label word", (k) => ({ items: Array.from({ length: k }, () => "{\"key\":1}") }), 450, 900],
+		["many JSON strings with no label word (skipped)", (k) => ({ items: Array.from({ length: k }, () => "[1]") }), 15000, 30000],
+		["many strings that fail to parse", (k) => ({ items: Array.from({ length: k }, () => "{key") }), 12000, 24000],
+		["one large JSON string", (k) => ({ body: JSON.stringify({ token: "EXAMPLE-" + "a".repeat(k), x: "b".repeat(k) }) }), 40000, 80000],
+		["nesting at the Depth limit", (k) => ({ body: JSON.stringify({ inner: JSON.stringify({ inner: JSON.stringify({ token: "EXAMPLE-" + "a".repeat(k) }) }) }) }), 10000, 20000],
+		["one run of JSON whitespace", (k) => ({ value: " \n\t\r".repeat(k) }), 12000, 24000],
+		["one run of JSON whitespace then {", (k) => ({ value: " \n\t\r".repeat(k) + "{" }), 12000, 24000],
+		["many runs of JSON whitespace", (k) => ({ items: Array.from({ length: k }, () => " \n\t ") }), 9000, 18000],
+		["many runs of JSON whitespace then {", (k) => ({ items: Array.from({ length: k }, () => " \n\t {") }), 9000, 18000],
+		["JSON strings with a token past the Candidate budget", (k) => ({ items: Array.from({ length: k }, () => "{\"token\":\"EXAMPLE-value-0123456789\"}") }), 1500, 3000],
+		["number literals that grow when made canonical", (k) => ({ body: "{\"token\":1,\"n\":[" + Array(k).fill("1e20").join(",") + "]}" }), 18000, 36000]
 	];
 
 	it.each(cases)("%s: doubling the input takes less than four times as long", (name, build, small, large) => {

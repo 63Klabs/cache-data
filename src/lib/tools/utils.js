@@ -70,6 +70,10 @@ const obfuscate = function(str, options = {}) {
 };
 
 const SANITIZE_MAX_INPUT_LENGTH = 200000; // Adjustable
+// >! Deepest Level whose JSON string values are parsed and masked. A deeper one keeps today's handling
+const SANITIZE_JSON_STRING_DEPTH_LIMIT = 3;
+// >! Most Candidates parsed in one sanitize() call, across all Levels, whether the parse succeeds or fails
+const SANITIZE_JSON_STRING_CANDIDATE_BUDGET = 1000;
 const SANITIZE_FULL_MASK = "**********";
 const SANITIZE_FULL_MASK_NUMBER = "9999999999";
 
@@ -127,6 +131,35 @@ const SANITIZE_VALID_JSON_NUMBER = /^-?\d+(?:\.\d+)?(?:[eE][+\-]?\d+)?$/;
 const SANITIZE_AUTH_SCHEME_PREFIX = new RegExp("^" + SANITIZE_AUTH_SCHEME, "i");
 const SANITIZE_WHOLE_LITERAL = /^(?:null|true|false)$/i;
 const SANITIZE_LABEL_CHAR = /[a-z0-9_-]/i;
+// One JSON string token in JSON.stringify() output: a quote, the content as written, a quote
+// >! The two alternatives are disjoint (only the second starts with \) and nothing is nested. Run with the g flag
+// >! from index 0 over JSON.stringify() output, each match starts at an opening quote and ends at its closing
+// >! quote, so every character is read once
+const SANITIZE_JSON_STRING_TOKEN_SOURCE = String.raw`"(?:[^"\\]|\\.)*"`;
+// Start of a Candidate's content as written in JSON text: JSON whitespace (a space or a \n, \r or \t escape), then { or [
+// >! Disjoint alternatives (only the second starts with \), no nested quantifier, one sticky attempt per token.
+// >! The run cannot pass the closing quote, so a failed attempt backs off over at most the run it read
+const SANITIZE_JSON_CANDIDATE_START_SOURCE = String.raw`(?: |\\[nrt])*[{\[]`;
+// The word list of a label pattern: its (?:word|word|...) group
+const SANITIZE_WORD_LIST_GROUP = /\(\?:((?:[a-z]+\|)+[a-z]+)\)/;
+// Skip test: a Candidate passes when its Decoded text matches none of these. The words are read from
+// SANITIZE_LABEL and SANITIZE_EXACT_LABEL so the lists cannot drift. "pass" also covers password, passwd and passphrase
+// >! An unpaired surrogate fails the Skip test too: JSON.stringify() writes it as a \udXXX escape whose last hex
+// >! letters can join the letters after it into a listed word, such as "c" + "ookie" (Open issue 4, option B)
+// >! Fixed literals and two one-unit classes, each with one fixed-length lookaround, and no quantifier, so each
+// >! position is read a bounded number of times. No g or y flag, so test() keeps no lastIndex state between calls
+const SANITIZE_SKIP_TEST_PATTERN = new RegExp(
+	[
+		String.raw`\\`,
+		"://",
+		"authorization",
+		String.raw`[\uD800-\uDBFF](?![\uDC00-\uDFFF])`,
+		String.raw`(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]`,
+		SANITIZE_WORD_LIST_GROUP.exec(SANITIZE_LABEL)[1],
+		SANITIZE_WORD_LIST_GROUP.exec(SANITIZE_EXACT_LABEL)[1]
+	].join("|"),
+	"i"
+);
 
 /**
  * Number of trailing characters obfuscate() keeps with its default options.
@@ -279,13 +312,32 @@ const maskSecretArray = function (text, start, shouldMaskAll, elementPattern, ma
  * @private
  * @param {string} text JSON text from JSON.stringify()
  * @param {boolean} shouldMaskAll True for the Full mask
+ * @param {Array.<{start: number, end: number, replacement: string}>} [parsed=[]] Parsed Candidates of the text: content
+ *   spans in text order and the text to write for each. No match starts inside one
  * @returns {string} JSON text with secret values masked
  */
-const maskJsonText = function (text, shouldMaskAll) {
+const maskJsonText = function (text, shouldMaskAll, parsed = []) {
 	const pattern = new RegExp(SANITIZE_SECRET_PATTERN_SOURCE, SANITIZE_SECRET_PATTERN_FLAGS);
 	const elementPattern = new RegExp(SANITIZE_ARRAY_ELEMENT_SOURCE, "y");
 	const parts = [];
 	let copiedTo = 0;
+	// Index of the next Parsed Candidate that is not yet written or dropped
+	let nextParsed = 0;
+	// Write every Parsed Candidate that ends at or before index
+	const writeParsedBefore = (index) => {
+		while (nextParsed < parsed.length && parsed[nextParsed].end <= index) {
+			const candidate = parsed[nextParsed++];
+			parts.push(text.slice(copiedTo, candidate.start), candidate.replacement);
+			copiedTo = candidate.end;
+		}
+	};
+	// Replace text[from, to) with a mask. A Parsed Candidate inside the span is covered by the mask and dropped
+	const writeMask = (from, to, replacement) => {
+		writeParsedBefore(from);
+		while (nextParsed < parsed.length && parsed[nextParsed].start < to) { nextParsed++; }
+		parts.push(text.slice(copiedTo, from), replacement);
+		copiedTo = to;
+	};
 	// A match found ahead of time by the URL precedence check, or undefined when there is none.
 	// >! A failed exec() resets lastIndex to 0, so a null result is held too, never thrown away
 	let held;
@@ -293,6 +345,16 @@ const maskJsonText = function (text, shouldMaskAll) {
 		const match = (held !== undefined) ? held : pattern.exec(text);
 		held = undefined;
 		if (match === null) { break; }
+		writeParsedBefore(match.index);
+		// >! No match starts inside a Parsed Candidate. Its text was masked by its Inner pass, and a second mask
+		// >! would shorten a kept tail or let a Bare pair run past the end of the inner string
+		if (nextParsed < parsed.length && match.index >= parsed[nextParsed].start) {
+			const candidate = parsed[nextParsed++];
+			parts.push(text.slice(copiedTo, candidate.start), candidate.replacement);
+			copiedTo = candidate.end;
+			pattern.lastIndex = candidate.end;
+			continue;
+		}
 		const groups = match.groups;
 		const spans = match.indices.groups;
 		if (groups.userinfo !== undefined) {
@@ -304,8 +366,7 @@ const maskJsonText = function (text, shouldMaskAll) {
 			held = pattern.exec(text);
 			if (held !== null && held.index < atIndex) { continue; }
 			if (spans.userinfo[0] < atIndex) {
-				parts.push(text.slice(copiedTo, spans.userinfo[0]), maskStringValue(groups.userinfo, shouldMaskAll));
-				copiedTo = atIndex;
+				writeMask(spans.userinfo[0], atIndex, maskStringValue(groups.userinfo, shouldMaskAll));
 			}
 			continue;
 		}
@@ -314,8 +375,7 @@ const maskJsonText = function (text, shouldMaskAll) {
 			const maskElement = (arrName === "arr") ? maskStringValue : maskAuthorizationValue;
 			const masked = maskSecretArray(text, spans[arrName][1], shouldMaskAll, elementPattern, maskElement);
 			if (masked !== null) {
-				parts.push(text.slice(copiedTo, spans[arrName][1]), masked.text);
-				copiedTo = masked.end;
+				writeMask(spans[arrName][1], masked.end, masked.text);
 				pattern.lastIndex = masked.end;
 			}
 			// Not a secret array: scanning continues inside it
@@ -344,12 +404,143 @@ const maskJsonText = function (text, shouldMaskAll) {
 		// >! Insert the masked text by position. It is never passed to String.replace(),
 		// >! so "$&", "$`", "$'", "$$" and "$1" in a value have no effect and a value that also
 		// >! appears in its key cannot replace the key.
-		parts.push(text.slice(copiedTo, span[0]), replacement);
-		copiedTo = span[1];
+		writeMask(span[0], span[1], replacement);
 		if (rescanFrom !== -1) { pattern.lastIndex = rescanFrom; }
 	}
+	writeParsedBefore(text.length);
 	parts.push(text.slice(copiedTo));
 	return parts.join("");
+};
+
+/**
+ * Find the Candidates in the JSON text of one Level: string values, not member names,
+ * whose content starts with { or [ after any leading JSON whitespace.
+ *
+ * @private
+ * @param {string} text JSON text from JSON.stringify(): compact, with no whitespace between tokens
+ * @param {RegExp} tokenPattern Pattern from SANITIZE_JSON_STRING_TOKEN_SOURCE with the g flag
+ * @param {RegExp} startPattern Pattern from SANITIZE_JSON_CANDIDATE_START_SOURCE with the y flag
+ * @returns {Array.<{start: number, end: number}>} Content span of each Candidate, without its quotes, in text order
+ */
+const findJsonStringCandidates = function (text, tokenPattern, startPattern) {
+	const spans = [];
+	tokenPattern.lastIndex = 0;
+	for (;;) {
+		const token = tokenPattern.exec(text);
+		if (token === null) { break; }
+		const after = tokenPattern.lastIndex;
+		// >! A member name is followed by ":" in JSON.stringify() output. Member names are never Candidates
+		if (text[after] === ":") { continue; }
+		startPattern.lastIndex = token.index + 1;
+		if (startPattern.test(text)) { spans.push({ start: token.index + 1, end: after - 1 }); }
+	}
+	return spans;
+};
+
+/**
+ * Decoded text of a string value, from its content as written in JSON text.
+ *
+ * @private
+ * @param {string} content Content of a JSON string token, without its quotes
+ * @returns {string} The JavaScript string the token stands for
+ * @throws {SyntaxError} When content is not the content of a JSON string token. Not reachable for JSON.stringify() output
+ */
+const decodeJsonStringContent = function (content) {
+	// >! JSON.parse() with no reviver decodes the escapes of one string literal. Content with no backslash has none
+	return content.includes("\\") ? JSON.parse("\"" + content + "\"") : content;
+};
+
+/**
+ * Skip test of a Candidate: true when its Decoded text holds no backslash, no unpaired
+ * surrogate and none of the Substring words, Exact words, "authorization" or "://" in any
+ * letter case. Such a Candidate is not parsed, uses no unit of the Candidate budget and
+ * keeps today's handling.
+ *
+ * @private
+ * @param {string} decodedText Decoded text of a Candidate
+ * @returns {boolean} True when the Candidate passes the Skip test and is skipped
+ */
+const passesSkipTest = function (decodedText) {
+	return !SANITIZE_SKIP_TEST_PATTERN.test(decodedText);
+};
+
+/**
+ * Phase 1 of masking JSON string values: find, Skip-test and parse the Candidates of every
+ * Level, top Level first. The Candidate budget is spent level by level, then in the order of
+ * the string that holds a Candidate, then by its position in that string's Canonical text.
+ *
+ * @private
+ * @param {string} text JSON text of Level 0
+ * @returns {Array.<Array.<Object>>} levels[0] holds the root node. levels[n] holds the Candidate nodes of Level n,
+ *   each with start, end (content span in the text of its parent), original (that content), text (Canonical text),
+ *   children (Candidate nodes inside it) and replacement (null until Phase 2)
+ */
+const planCandidateLevels = function (text) {
+	// >! Patterns, budget and nodes are local to this call, so no lastIndex or budget state is shared between calls
+	const tokenPattern = new RegExp(SANITIZE_JSON_STRING_TOKEN_SOURCE, "g");
+	const startPattern = new RegExp(SANITIZE_JSON_CANDIDATE_START_SOURCE, "y");
+	const levels = [[{ text, children: [] }]];
+	let budget = SANITIZE_JSON_STRING_CANDIDATE_BUDGET;
+	for (let level = 1; level <= SANITIZE_JSON_STRING_DEPTH_LIMIT && budget > 0; level++) {
+		const nodes = [];
+		for (const parent of levels[level - 1]) {
+			for (const span of findJsonStringCandidates(parent.text, tokenPattern, startPattern)) {
+				if (budget === 0) { break; }
+				try {
+					const content = parent.text.slice(span.start, span.end);
+					const decoded = decodeJsonStringContent(content);
+					if (passesSkipTest(decoded)) { continue; }
+					budget--;
+					// >! JSON.parse() with no reviver: a "__proto__" member becomes an own property and nothing is merged
+					const value = JSON.parse(decoded);
+					if (value === null || typeof value !== "object") { continue; }
+					const node = { start: span.start, end: span.end, original: content, text: JSON.stringify(value), children: [], replacement: null };
+					parent.children.push(node);
+					nodes.push(node);
+				} catch {
+					// >! Today's handling for this Candidate. The error is not logged, returned or thrown: it can quote the input
+				}
+			}
+			if (budget === 0) { break; }
+		}
+		levels.push(nodes);
+	}
+	return levels;
+};
+
+/**
+ * Mask every secret value in JSON text and in the JSON string values it holds, up to the
+ * Depth limit. Phase 1 (planCandidateLevels) decides top-down which Candidates are parsed.
+ * Phase 2, here, masks bottom-up: each Candidate node gets its Inner pass with its own
+ * Parsed Candidates written in, and then the Level 0 text gets its Outer pass.
+ *
+ * @private
+ * @param {string} text JSON text from JSON.stringify()
+ * @param {boolean} shouldMaskAll True for the Full mask
+ * @returns {string} JSON text with secret values masked
+ */
+const maskJsonTextNested = function (text, shouldMaskAll) {
+	try {
+		const levels = planCandidateLevels(text);
+		for (let level = levels.length - 1; level >= 1; level--) {
+			for (const node of levels[level]) {
+				try {
+					const masked = maskJsonText(node.text, shouldMaskAll, node.children.filter((child) => child.replacement !== null));
+					// Nothing masked: the original text, byte for byte. Otherwise compact JSON, normalized as sanitize()
+					// normalizes Level 0, escaped back into the string that holds it
+					node.replacement = (masked === node.text)
+						? node.original
+						: JSON.stringify(JSON.stringify(JSON.parse(masked))).slice(1, -1);
+				} catch {
+					// >! Today's handling for this Candidate: its replacement stays null. Nothing is logged
+				}
+			}
+		}
+		return maskJsonText(text, shouldMaskAll, levels[0][0].children.filter((child) => child.replacement !== null));
+	} catch {
+		// >! Not expected. Fall back to today's output for the whole call, not the error object
+		return maskJsonText(text, shouldMaskAll);
+	}
 };
 
 /**
@@ -385,6 +576,17 @@ const maskJsonText = function (text, shouldMaskAll) {
  * listed above, such as `apikey:` in `https://apikey:...@host`, the label rule
  * masks the URL instead, as it did before.
  *
+ * A string value that holds a JSON object or array, such as an API Gateway
+ * `event.body`, is parsed and masked with the same rules and mode as a
+ * top-level object, then put back as a string. JSON inside such a string is
+ * followed too, up to 3 levels deep, such as the SNS `Message` inside an SQS
+ * record `body`. At most 1,000 such strings are parsed per call; a string is
+ * counted only when it holds a listed word, `authorization`, `://`, a
+ * backslash or an unpaired UTF-16 surrogate. A string with nothing masked is
+ * kept as it was, byte for byte. A
+ * string with something masked is written as compact JSON, so its whitespace
+ * and escape forms can change.
+ *
  * By default each value keeps its last few characters, as obfuscate() does.
  * In a URL these are the last characters of the user info, which come from
  * the password when there is one. When `options.shouldMaskAll` is truthy,
@@ -401,10 +603,12 @@ const maskJsonText = function (text, shouldMaskAll) {
  * `pass`, `pin` or `otp`, URLs with no `scheme://` (such as `//user:pass@host`,
  * `user:pass@host` and `git@host:org/repo`), a URL user info that holds a
  * literal `"`, credentials in a URL path or fragment, free text such as
- * `Authorization: Bearer ...` inside a string, and labelled values in JSON
- * held inside a string value are not masked. Some non-secret values are
- * masked, such as `cookieDomain`, `sessionTimeout` and the user name in a
- * database URL.
+ * `Authorization: Bearer ...` inside a string, JSON inside free text (such as
+ * an error message that quotes a response), base64 bodies, multipart form
+ * bodies, JSON strings deeper than 3 levels or past the 1,000-string limit,
+ * and an earlier member of a duplicated member name inside a JSON string are
+ * not masked. Some non-secret values are masked, such as `cookieDomain`,
+ * `sessionTimeout` and the user name in a database URL.
  *
  * @param {Object|string} obj - Object to sanitize. A JSON string is parsed first; any other string is wrapped as `{ value: obj }`
  * @param {Object} [options] - Masking options
@@ -425,6 +629,11 @@ const maskJsonText = function (text, shouldMaskAll) {
  * // URL user info is masked under any key. The host and path stay readable
  * sanitize({ databaseUrl: "postgres://app:EXAMPLE-pw@db.example.com:5432/app" });
  * // { databaseUrl: "postgres://******E-pw@db.example.com:5432/app" }
+ *
+ * @example
+ * // JSON held in a string, such as an API Gateway event.body, is masked too
+ * sanitize({ body: JSON.stringify({ username: "jane", password: "EXAMPLE-password" }) });
+ * // { body: '{"username":"jane","password":"******word"}' }
  */
 const sanitize = function (obj, options) {
 
@@ -453,8 +662,9 @@ const sanitize = function (obj, options) {
 			return { "message": "Input exceeds maximum allowed length" };
 		}
 
-		// >! JSON.parse() with no reviver is the only parser used on the masked text
-		return JSON.parse(maskJsonText(strObj, shouldMaskAll));
+		// >! JSON.parse() with no reviver is the only parser. It decodes and parses Candidates, reads masked
+		// >! Canonical text, and parses the masked text below. No parsed value is merged into another object
+		return JSON.parse(maskJsonTextNested(strObj, shouldMaskAll));
 
 	} catch (error) {
 		// >! Do not log or return the error: its message can quote the input, and this runs inside DebugAndLog
