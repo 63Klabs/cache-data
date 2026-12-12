@@ -2259,8 +2259,12 @@ export function printMsg(): void;
  * `9999999999`. DebugAndLog sets `shouldMaskAll` when
  * `DebugAndLog.isProduction()` is true.
  *
- * Input whose JSON text is longer than 200,000 characters is not sanitized.
- * The result is then `{ message: "Input exceeds maximum allowed length" }`.
+ * A string longer than 200,000 characters, or input whose JSON text is longer
+ * than 200,000 characters, is not sanitized. The result is then
+ * `{ message: "Input exceeds maximum allowed length" }`. A string is measured
+ * before it is parsed, so a pretty-printed or padded JSON string longer than
+ * 200,000 characters returns this message even when its compact form is
+ * shorter. Pass the parsed object to have it masked.
  * If the object cannot be stringified or sanitized, the result is
  * `{ message: "Error sanitizing object" }`. sanitize() does not throw.
  *
@@ -2275,10 +2279,10 @@ export function printMsg(): void;
  * not masked. Some non-secret values are masked, such as `cookieDomain`,
  * `sessionTimeout` and the user name in a database URL.
  *
- * @param obj - Object to sanitize. A JSON string is parsed first; any other string is wrapped as `{ value: obj }`
+ * @param obj - Object to sanitize. A string longer than 200,000 characters is not parsed and returns `{ message: "Input exceeds maximum allowed length" }`. A shorter JSON string is parsed first; any other string is wrapped as `{ value: obj }`
  * @param options - Masking options
  * @param options.shouldMaskAll - Mask every matched value in full instead of keeping its last characters (default false)
- * @returns A sanitized copy of the object, or one of the two message objects described above
+ * @returns A sanitized copy of the input. It is an object or array for an object, an array, a string that holds a JSON object or array, or a string that is not JSON (wrapped as `{ value: obj }`). It is a string, number, boolean or `null` for a string that holds a JSON primitive, such as `"123"`, and for an object that serializes to one, such as a `Date`, a boxed primitive or an object whose `toJSON()` returns a primitive. A string result is still masked. Oversize input returns `{ message: "Input exceeds maximum allowed length" }`, and input that cannot be sanitized returns `{ message: "Error sanitizing object" }`. The declared return type is `object` for compatibility; the result can also be a string, number, boolean or `null`, as listed here.
  * @example
  * // Default (Tail mode): the last characters stay visible
  * sanitize({ apiKey: "EXAMPLE!Key=Value@123", password: "EXAMPLE-password", user: "jane" });

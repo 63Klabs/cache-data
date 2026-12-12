@@ -70,6 +70,7 @@ const obfuscate = function(str, options = {}) {
 };
 
 const SANITIZE_MAX_INPUT_LENGTH = 200000; // Adjustable
+const SANITIZE_OVERSIZE_MESSAGE = "Input exceeds maximum allowed length";
 // >! Deepest Level whose JSON string values are parsed and masked. A deeper one keeps today's handling
 const SANITIZE_JSON_STRING_DEPTH_LIMIT = 3;
 // >! Most Candidates parsed in one sanitize() call, across all Levels, whether the parse succeeds or fails
@@ -594,8 +595,12 @@ const maskJsonTextNested = function (text, shouldMaskAll) {
  * `9999999999`. DebugAndLog sets `shouldMaskAll` when
  * `DebugAndLog.isProduction()` is true.
  *
- * Input whose JSON text is longer than 200,000 characters is not sanitized.
- * The result is then `{ message: "Input exceeds maximum allowed length" }`.
+ * A string longer than 200,000 characters, or input whose JSON text is longer
+ * than 200,000 characters, is not sanitized. The result is then
+ * `{ message: "Input exceeds maximum allowed length" }`. A string is measured
+ * before it is parsed, so a pretty-printed or padded JSON string longer than
+ * 200,000 characters returns this message even when its compact form is
+ * shorter. Pass the parsed object to have it masked.
  * If the object cannot be stringified or sanitized, the result is
  * `{ message: "Error sanitizing object" }`. sanitize() does not throw.
  *
@@ -610,10 +615,10 @@ const maskJsonTextNested = function (text, shouldMaskAll) {
  * not masked. Some non-secret values are masked, such as `cookieDomain`,
  * `sessionTimeout` and the user name in a database URL.
  *
- * @param {Object|string} obj - Object to sanitize. A JSON string is parsed first; any other string is wrapped as `{ value: obj }`
+ * @param {Object|string} obj - Object to sanitize. A string longer than 200,000 characters is not parsed and returns `{ message: "Input exceeds maximum allowed length" }`. A shorter JSON string is parsed first; any other string is wrapped as `{ value: obj }`
  * @param {Object} [options] - Masking options
  * @param {boolean} [options.shouldMaskAll=false] - Mask every matched value in full instead of keeping its last characters
- * @returns {Object} A sanitized copy of the object, or one of the two message objects described above
+ * @returns {Object|Array.<*>|string|number|boolean|null} A sanitized copy of the input. It is an object or array for an object, an array, a string that holds a JSON object or array, or a string that is not JSON (wrapped as `{ value: obj }`). It is a string, number, boolean or `null` for a string that holds a JSON primitive, such as `"123"`, and for an object that serializes to one, such as a `Date`, a boxed primitive or an object whose `toJSON()` returns a primitive. A string result is still masked. Oversize input returns `{ message: "Input exceeds maximum allowed length" }`, and input that cannot be sanitized returns `{ message: "Error sanitizing object" }`
  * @example
  * // Default (Tail mode): the last characters stay visible
  * const { tools: { sanitize } } = require("@63klabs/cache-data");
@@ -637,6 +642,12 @@ const maskJsonTextNested = function (text, shouldMaskAll) {
  */
 const sanitize = function (obj, options) {
 
+	// >! A string longer than the limit is rejected before it is parsed, so the cost of a rejected string does not grow with its size.
+	// >! The check on the JSON text below stays, because a JSON string can grow when it is parsed and written back
+	if (typeof obj === "string" && obj.length > SANITIZE_MAX_INPUT_LENGTH) {
+		return { "message": SANITIZE_OVERSIZE_MESSAGE };
+	}
+
 	// If obj is already a string, convert it to an object
 	if (typeof obj === 'string') {
 		try {
@@ -659,7 +670,7 @@ const sanitize = function (obj, options) {
 
 		// >! Oversize input is dropped whole. No part of it is returned, because the scan below is bounded by this limit
 		if (strObj.length > SANITIZE_MAX_INPUT_LENGTH) {
-			return { "message": "Input exceeds maximum allowed length" };
+			return { "message": SANITIZE_OVERSIZE_MESSAGE };
 		}
 
 		// >! JSON.parse() with no reviver is the only parser. It decodes and parses Candidates, reads masked

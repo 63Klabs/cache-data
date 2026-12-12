@@ -298,7 +298,9 @@ Inside JSON held in a string the same mode applies, and each value keeps the cha
 
 ##### Large and unserializable input
 
-If the JSON text of the object is longer than 200,000 characters, `sanitize()` does not sanitize it. It returns `{ message: "Input exceeds maximum allowed length" }` and nothing else, in both modes. If the object cannot be converted to JSON (for example a circular reference or a `BigInt`), it returns `{ message: "Error sanitizing object" }`. `sanitize()` does not throw.
+If a string passed to `sanitize()` is longer than 200,000 characters, or the JSON text of the input is longer than 200,000 characters, `sanitize()` does not sanitize it. It returns `{ message: "Input exceeds maximum allowed length" }` and nothing else, in both modes. A string is measured before it is parsed, so a pretty-printed or whitespace-padded JSON string longer than 200,000 characters returns this message even when its compact form is shorter. Pass the parsed object instead to have it masked. If the object cannot be converted to JSON (for example a circular reference or a `BigInt`), it returns `{ message: "Error sanitizing object" }`. `sanitize()` does not throw.
+
+`sanitize()` can return a string, number, boolean or `null` instead of an object: for a string that holds a JSON primitive, such as `"123"`, and for an object that serializes to one, such as a `Date`, a boxed primitive or an object whose `toJSON()` returns a primitive.
 
 > It is best to avoid logging ANY data that contains sensitive information. While this function provides an extra layer of protection, it should be used sparingly for debugging purposes (not on-going logging) in non-production environments.
 
