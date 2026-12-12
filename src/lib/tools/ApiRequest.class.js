@@ -280,8 +280,7 @@ const _httpGetExecute = async function (options, requestObject, xRaySegment = xR
 											url: requestObject.getURI(false)
 										},
 										response: {
-											status: res.statusCode,
-											headers: res.headers
+											status: res.statusCode
 										}
 									}
 								);
@@ -293,8 +292,7 @@ const _httpGetExecute = async function (options, requestObject, xRaySegment = xR
 										traced: true
 									},
 									response: {
-										status: res.statusCode,
-										headers: res.headers
+										status: res.statusCode
 									}
 								};
 
