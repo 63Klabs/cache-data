@@ -292,9 +292,72 @@ If the last few characters of a Tail mode value start inside a JSON escape seque
 Tail mode shows the last digit of a 4-digit PIN and the last 2 digits of a 6-digit code, as it does for any short value, so `DEV` and `TEST` stages print them. Production (Full mode) shows none.
 In a URL, Tail mode keeps the last few characters of the user info, which come from the password when there is one, so `DEV` and `TEST` stages print them. Production (Full mode) shows none.
 Inside JSON held in a string the same mode applies, and each value keeps the characters it keeps at the top level. For a value that ends in a character JSON escapes, such as `\`, that can be a few more characters than earlier versions showed.
-`sanitize()` does not read the environment. A direct caller in production that does not want any part of a secret printed passes `{ shouldMaskAll: true }`. `DebugAndLog` makes the choice for the objects it logs: Full mode when `DebugAndLog.isProduction()` is `true`, and Tail mode otherwise.
+`sanitize()` does not choose the mode from the environment. It reads only the two label variables described in [Adding your own labels](#adding-your-own-labels). A direct caller in production that does not want any part of a secret printed passes `{ shouldMaskAll: true }`. `DebugAndLog` makes the choice for the objects it logs: Full mode when `DebugAndLog.isProduction()` is `true`, and Tail mode otherwise.
 
 `DebugAndLog.isProduction()` is `true` when the first variable that holds `PROD`, `TEST` or `DEV` (checked in the order `CACHE_DATA_ENV`, `DEPLOY_ENVIRONMENT`, `DEPLOY_ENV`, `ENV_TYPE`, `deploy_environment`, `ENV`, `env`, `deployEnvironment`, `ENVIRONMENT`, `environment`) holds `PROD`. It is also `true` when none of them holds one of those values and `NODE_ENV` is not `development`, so an unset or unrecognized environment is treated as production. A `TEST` stage is not production and prints the last few characters of each matched value, so do not keep production-grade secrets in a `TEST` stage that logs objects.
+
+##### Adding your own labels
+
+Two environment variables add label names of your own. `sanitize()` reads them on every call, so a list set in the function's configuration applies from cold start to every `sanitize()` call, to the objects `DebugAndLog` logs, and to the objects it passes to the Powertools Logger. Nothing changes while both are unset or empty.
+
+| Variable | Adds | Matches | Example |
+|----------|------|---------|---------|
+| `CACHE_DATA_SANITIZE_LABELS` | Substring words | A label that contains the word anywhere, as `key` does | `x-acme-auth,accountNumber` masks `x-acme-auth`, `X-Acme-Auth`, `x-acme-auth-id` and `accountNumber` |
+| `CACHE_DATA_SANITIZE_EXACT_LABELS` | Exact words | Only a label that is the whole word, as `pin` does | `acct` masks `acct`, `ACCT`, `my.acct` and `?acct=`, and not `spacct`, `acct_id` or `acctNumber` |
+
+Use a substring word for a name that appears in several forms, such as a vendor header with and without a suffix. Use an exact word for a short name that would otherwise match inside unrelated longer names. A label is a run of the characters `a-z`, `A-Z`, `0-9`, `_` and `-`. A `.` is not one of them, so `my.acct` is the label `acct` and matches the exact word.
+
+A value under an added label is masked by the same rules and in the same mode as under a built-in label: strings, numbers, arrays, `label=value` pairs in strings, and JSON held in a string, such as an API Gateway `event.body`.
+
+```javascript
+// In the function configuration, not in code:
+// CACHE_DATA_SANITIZE_LABELS=x-acme-auth,accountNumber
+// CACHE_DATA_SANITIZE_EXACT_LABELS=acct
+const { tools: { sanitize } } = require("@63klabs/cache-data");
+
+sanitize({ "x-acme-auth": "EXAMPLE-value-0123456789", accountNumber: 1234567890, acct: "EXAMPLE-value-0123456789", spacct: "EXAMPLE-visible", user: "jane" });
+// { "x-acme-auth": "******6789", accountNumber: 9999999890, acct: "******6789", spacct: "EXAMPLE-visible", user: "jane" }
+
+sanitize({ u: "/?x-acme-auth=EXAMPLE-value-0123456789&b=2" }, { shouldMaskAll: true });
+// { u: "/?x-acme-auth=**********&b=2" }
+
+sanitize({ body: JSON.stringify({ accountNumber: "EXAMPLE-value-0123456789", user: "jane" }) });
+// { body: '{"accountNumber":"******6789","user":"jane"}' }
+```
+
+Each variable holds a comma-separated list. Spaces around an entry and empty entries are ignored. An entry must be 1 to 64 characters of `A-Z`, `a-z`, `0-9`, `_` and `-`. Entries are folded to lowercase, so `accountNumber` and `accountnumber` are the same word, and at most 50 are used per variable. An entry that equals or contains a built-in word, such as `mykey`, is accepted and changes nothing.
+
+An invalid entry is dropped and every other entry still applies. `sanitize()` logs one warning per variable and value through `DebugAndLog.warn`. It names the variable, the number of dropped entries and their positions in the list, and never their text, because an entry can be a secret pasted by mistake:
+
+```text
+[WARN] CACHE_DATA_SANITIZE_LABELS: dropped 2 invalid entries at positions 1, 3. An entry must be 1 to 64 characters of A-Z, a-z, 0-9, _ or -, with at most 50 per variable. The other entries apply.
+```
+
+Set the variables on the Lambda function:
+
+```yaml
+Resources:
+  AppFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Environment:
+        Variables:
+          CACHE_DATA_SANITIZE_LABELS: "x-acme-auth,accountNumber"
+          CACHE_DATA_SANITIZE_EXACT_LABELS: "acct"
+```
+
+> **Important**: Set the same lists in every stage. A list set only in `PROD` leaves `TEST` printing the last few characters of those values, and `TEST` is often where people read the logs. `DEV` and `TEST` print the last few characters of a masked value; production prints none.
+
+> **Warning**: Added labels do not make `sanitize()` complete. It remains a last resort that can miss sensitive data.
+
+Keep in mind:
+
+- A short or broad substring word, such as `id`, masks many values that are not secret.
+- A substring word that occurs in `authorization`, such as `auth`, masks the whole value of an `Authorization` header, scheme word included. In `DEV` and `TEST` the last few characters are then taken from the whole value, so a credential shorter than 16 characters can show up to 2 more of its characters than without the word. A built-in word does the same today, for example `sessionAuthorization`.
+- When the user info of a URL holds an added label followed by `:` or `=`, the label rule masks from the label to the end of the pair instead of the URL rule, as it does for the built-in labels, so the text before the label is printed.
+- At most 1,000 JSON strings are parsed per call (see the JSON bullet above). A JSON string that holds an added word counts toward that limit, so many such strings in one call can use it up sooner and leave a later JSON string unparsed.
+- Each word adds scan time for long runs of label characters. Realistic lists add a few percent. 100 long words that differ in one character can make the worst input of 190,000 characters take about 12 times as long. Keep lists short and words specific.
+- Lambda limits all environment variables of a function to 4 KB together ([Lambda quotas](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html)), so on Lambda that limit applies before the 50-entry caps.
 
 ##### Large and unserializable input
 
@@ -458,7 +521,7 @@ const response = await AWS.s3.client.send(command);
 
 Provides configurable logging with environment-based log levels and automatic sanitization of sensitive data.
 
-Objects passed to the logging functions are sanitized before they are written. In production, and when no environment is set, the object is written in Full mode: every matched value is replaced with `**********` (or `9999999999` for a number) and no character of it is shown. In `DEV` and `TEST` the object is written in Tail mode, which keeps the last few characters of each matched value. Only the object argument is sanitized, not the message string, so do not put a secret in the message. When the Powertools Logger integration is active, the object is sanitized the same way and passed to the Powertools Logger as `details`. See [Sanitize and Obfuscate functions](#sanitize-and-obfuscate-functions) for the value rules and how production is detected.
+Objects passed to the logging functions are sanitized before they are written. In production, and when no environment is set, the object is written in Full mode: every matched value is replaced with `**********` (or `9999999999` for a number) and no character of it is shown. In `DEV` and `TEST` the object is written in Tail mode, which keeps the last few characters of each matched value. Only the object argument is sanitized, not the message string, so do not put a secret in the message. When the Powertools Logger integration is active, the object is sanitized the same way and passed to the Powertools Logger as `details`. See [Sanitize and Obfuscate functions](#sanitize-and-obfuscate-functions) for the value rules and how production is detected. To mask values under label names of your own, see [Adding your own labels](#adding-your-own-labels).
 
 ### Log Levels
 

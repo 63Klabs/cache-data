@@ -1,5 +1,6 @@
 
 const DataHasher = require("../utils/DataHasher.class.js");
+const SanitizeLabels = require("../utils/SanitizeLabels.class.js");
 
 /* *****************************************************************************
 	-----------------------------------------------------------------------------
@@ -148,19 +149,32 @@ const SANITIZE_WORD_LIST_GROUP = /\(\?:((?:[a-z]+\|)+[a-z]+)\)/;
 // >! An unpaired surrogate fails the Skip test too: JSON.stringify() writes it as a \udXXX escape whose last hex
 // >! letters can join the letters after it into a listed word, such as "c" + "ookie" (Open issue 4, option B)
 // >! Fixed literals and two one-unit classes, each with one fixed-length lookaround, and no quantifier, so each
-// >! position is read a bounded number of times. No g or y flag, so test() keeps no lastIndex state between calls
-const SANITIZE_SKIP_TEST_PATTERN = new RegExp(
-	[
-		String.raw`\\`,
-		"://",
-		"authorization",
-		String.raw`[\uD800-\uDBFF](?![\uDC00-\uDFFF])`,
-		String.raw`(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]`,
-		SANITIZE_WORD_LIST_GROUP.exec(SANITIZE_LABEL)[1],
-		SANITIZE_WORD_LIST_GROUP.exec(SANITIZE_EXACT_LABEL)[1]
-	].join("|"),
-	"i"
-);
+// >! position is read a bounded number of times. Compiled per call with the i flag only, from the Setting of the call
+const SANITIZE_SKIP_TEST_SOURCE = [
+	String.raw`\\`,
+	"://",
+	"authorization",
+	String.raw`[\uD800-\uDBFF](?![\uDC00-\uDFFF])`,
+	String.raw`(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]`,
+	SANITIZE_WORD_LIST_GROUP.exec(SANITIZE_LABEL)[1],
+	SANITIZE_WORD_LIST_GROUP.exec(SANITIZE_EXACT_LABEL)[1]
+].join("|");
+// Built-in sources and the two word groups that SanitizeLabels inserts Custom words into.
+// >! Custom words never go into SANITIZE_LABEL or SANITIZE_EXACT_LABEL, whose text the Skip test reads
+const SANITIZE_LABEL_BASE = Object.freeze({
+	patternSource: SANITIZE_SECRET_PATTERN_SOURCE,
+	patternFlags: SANITIZE_SECRET_PATTERN_FLAGS,
+	substringGroup: "(?:" + SANITIZE_WORD_LIST_GROUP.exec(SANITIZE_LABEL)[1] + ")",
+	exactGroup: "(?:" + SANITIZE_WORD_LIST_GROUP.exec(SANITIZE_EXACT_LABEL)[1] + ")",
+	skipTestSource: SANITIZE_SKIP_TEST_SOURCE
+});
+// Setting with every built-in word and no Custom word
+const SANITIZE_BUILT_IN_SETTING = Object.freeze({
+	substringWords: Object.freeze([]),
+	exactWords: Object.freeze([]),
+	patternSource: SANITIZE_SECRET_PATTERN_SOURCE,
+	skipTestSource: SANITIZE_SKIP_TEST_SOURCE
+});
 
 /**
  * Number of trailing characters obfuscate() keeps with its default options.
@@ -308,17 +322,33 @@ const maskSecretArray = function (text, start, shouldMaskAll, elementPattern, ma
 };
 
 /**
+ * Setting of one sanitize() call, from CACHE_DATA_SANITIZE_LABELS and CACHE_DATA_SANITIZE_EXACT_LABELS.
+ *
+ * @private
+ * @returns {{substringWords: Array.<string>, exactWords: Array.<string>, patternSource: string, skipTestSource: string}} The Setting
+ */
+const resolveSanitizeSetting = function () {
+	try {
+		return SanitizeLabels.getSetting(SANITIZE_LABEL_BASE);
+	} catch {
+		// >! Fail safe: built-in words only. Nothing is logged, thrown or returned, because an error could quote a Raw value
+		return SANITIZE_BUILT_IN_SETTING;
+	}
+};
+
+/**
  * Mask every secret value in JSON text in one left-to-right pass.
  *
  * @private
  * @param {string} text JSON text from JSON.stringify()
  * @param {boolean} shouldMaskAll True for the Full mask
- * @param {Array.<{start: number, end: number, replacement: string}>} [parsed=[]] Parsed Candidates of the text: content
+ * @param {Array.<{start: number, end: number, replacement: string}>} parsed Parsed Candidates of the text: content
  *   spans in text order and the text to write for each. No match starts inside one
+ * @param {string} patternSource - Pattern source of the Setting of the call
  * @returns {string} JSON text with secret values masked
  */
-const maskJsonText = function (text, shouldMaskAll, parsed = []) {
-	const pattern = new RegExp(SANITIZE_SECRET_PATTERN_SOURCE, SANITIZE_SECRET_PATTERN_FLAGS);
+const maskJsonText = function (text, shouldMaskAll, parsed, patternSource) {
+	const pattern = new RegExp(patternSource, SANITIZE_SECRET_PATTERN_FLAGS);
 	const elementPattern = new RegExp(SANITIZE_ARRAY_ELEMENT_SOURCE, "y");
 	const parts = [];
 	let copiedTo = 0;
@@ -453,16 +483,17 @@ const decodeJsonStringContent = function (content) {
 
 /**
  * Skip test of a Candidate: true when its Decoded text holds no backslash, no unpaired
- * surrogate and none of the Substring words, Exact words, "authorization" or "://" in any
+ * surrogate and none of the words of the Setting, "authorization" or "://" in any
  * letter case. Such a Candidate is not parsed, uses no unit of the Candidate budget and
  * keeps today's handling.
  *
  * @private
  * @param {string} decodedText Decoded text of a Candidate
+ * @param {RegExp} skipTestPattern - Skip test of the call, compiled with the i flag
  * @returns {boolean} True when the Candidate passes the Skip test and is skipped
  */
-const passesSkipTest = function (decodedText) {
-	return !SANITIZE_SKIP_TEST_PATTERN.test(decodedText);
+const passesSkipTest = function (decodedText, skipTestPattern) {
+	return !skipTestPattern.test(decodedText);
 };
 
 /**
@@ -472,16 +503,18 @@ const passesSkipTest = function (decodedText) {
  *
  * @private
  * @param {string} text JSON text of Level 0
+ * @param {string} skipTestSource - Skip test source of the Setting of the call
  * @returns {Array.<Array.<Object>>} levels[0] holds the root node. levels[n] holds the Candidate nodes of Level n,
  *   each with start, end (content span in the text of its parent), original (that content), text (Canonical text),
  *   children (Candidate nodes inside it) and replacement (null until Phase 2)
  */
-const planCandidateLevels = function (text) {
+const planCandidateLevels = function (text, skipTestSource) {
 	// >! Patterns, budget and nodes are local to this call, so no lastIndex or budget state is shared between calls
 	const tokenPattern = new RegExp(SANITIZE_JSON_STRING_TOKEN_SOURCE, "g");
 	const startPattern = new RegExp(SANITIZE_JSON_CANDIDATE_START_SOURCE, "y");
 	const levels = [[{ text, children: [] }]];
 	let budget = SANITIZE_JSON_STRING_CANDIDATE_BUDGET;
+	let skipTestPattern = null;
 	for (let level = 1; level <= SANITIZE_JSON_STRING_DEPTH_LIMIT && budget > 0; level++) {
 		const nodes = [];
 		for (const parent of levels[level - 1]) {
@@ -490,7 +523,8 @@ const planCandidateLevels = function (text) {
 				try {
 					const content = parent.text.slice(span.start, span.end);
 					const decoded = decodeJsonStringContent(content);
-					if (passesSkipTest(decoded)) { continue; }
+					if (skipTestPattern === null) { skipTestPattern = new RegExp(skipTestSource, "i"); }
+					if (passesSkipTest(decoded, skipTestPattern)) { continue; }
 					budget--;
 					// >! JSON.parse() with no reviver: a "__proto__" member becomes an own property and nothing is merged
 					const value = JSON.parse(decoded);
@@ -518,15 +552,16 @@ const planCandidateLevels = function (text) {
  * @private
  * @param {string} text JSON text from JSON.stringify()
  * @param {boolean} shouldMaskAll True for the Full mask
+ * @param {{patternSource: string, skipTestSource: string}} setting - Setting of the call
  * @returns {string} JSON text with secret values masked
  */
-const maskJsonTextNested = function (text, shouldMaskAll) {
+const maskJsonTextNested = function (text, shouldMaskAll, setting) {
 	try {
-		const levels = planCandidateLevels(text);
+		const levels = planCandidateLevels(text, setting.skipTestSource);
 		for (let level = levels.length - 1; level >= 1; level--) {
 			for (const node of levels[level]) {
 				try {
-					const masked = maskJsonText(node.text, shouldMaskAll, node.children.filter((child) => child.replacement !== null));
+					const masked = maskJsonText(node.text, shouldMaskAll, node.children.filter((child) => child.replacement !== null), setting.patternSource);
 					// Nothing masked: the original text, byte for byte. Otherwise compact JSON, normalized as sanitize()
 					// normalizes Level 0, escaped back into the string that holds it
 					node.replacement = (masked === node.text)
@@ -537,10 +572,10 @@ const maskJsonTextNested = function (text, shouldMaskAll) {
 				}
 			}
 		}
-		return maskJsonText(text, shouldMaskAll, levels[0][0].children.filter((child) => child.replacement !== null));
+		return maskJsonText(text, shouldMaskAll, levels[0][0].children.filter((child) => child.replacement !== null), setting.patternSource);
 	} catch {
 		// >! Not expected. Fall back to today's output for the whole call, not the error object
-		return maskJsonText(text, shouldMaskAll);
+		return maskJsonText(text, shouldMaskAll, [], setting.patternSource);
 	}
 };
 
@@ -587,6 +622,21 @@ const maskJsonTextNested = function (text, shouldMaskAll) {
  * kept as it was, byte for byte. A
  * string with something masked is written as compact JSON, so its whitespace
  * and escape forms can change.
+ *
+ * An application can add its own labels with two environment variables,
+ * which sanitize() reads on every call. `CACHE_DATA_SANITIZE_LABELS` adds
+ * words that are matched anywhere in a label, as `key` is, and
+ * `CACHE_DATA_SANITIZE_EXACT_LABELS` adds words that are matched only as
+ * the whole label, as `pin` is. Each holds a comma-separated list, such as
+ * `x-acme-auth,accountNumber`. An entry must be 1 to 64 characters of
+ * `A-Z`, `a-z`, `0-9`, `_` and `-`. It is folded to lowercase, and at most
+ * 50 entries are used per variable. An invalid entry is dropped and the
+ * other entries still apply. One `DebugAndLog.warn` line per variable and
+ * value gives the positions of the dropped entries, never their text. A
+ * value under an added label is masked by the same rules and in the same
+ * mode as under a built-in label. When both variables are unset or empty,
+ * the output is unchanged. The mode is chosen by `options.shouldMaskAll`,
+ * not by the environment.
  *
  * By default each value keeps its last few characters, as obfuscate() does.
  * In a URL these are the last characters of the user info, which come from
@@ -642,6 +692,9 @@ const maskJsonTextNested = function (text, shouldMaskAll) {
  */
 const sanitize = function (obj, options) {
 
+	// >! Read the label variables on every call, before any check. resolveSanitizeSetting() never throws
+	const setting = resolveSanitizeSetting();
+
 	// >! A string longer than the limit is rejected before it is parsed, so the cost of a rejected string does not grow with its size.
 	// >! The check on the JSON text below stays, because a JSON string can grow when it is parsed and written back
 	if (typeof obj === "string" && obj.length > SANITIZE_MAX_INPUT_LENGTH) {
@@ -675,7 +728,7 @@ const sanitize = function (obj, options) {
 
 		// >! JSON.parse() with no reviver is the only parser. It decodes and parses Candidates, reads masked
 		// >! Canonical text, and parses the masked text below. No parsed value is merged into another object
-		return JSON.parse(maskJsonTextNested(strObj, shouldMaskAll));
+		return JSON.parse(maskJsonTextNested(strObj, shouldMaskAll, setting));
 
 	} catch (error) {
 		// >! Do not log or return the error: its message can quote the input, and this runs inside DebugAndLog

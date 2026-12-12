@@ -1,5 +1,9 @@
 import { describe, it, expect, jest, beforeEach, afterEach } from "@jest/globals";
 import { DebugAndLog } from "../../src/lib/tools/index.js";
+// Added by spec 1-4-2-sanitize-let-an-application-add-its-own-label for "DebugAndLog with a custom label"
+// >! Loaded with a catch so that, before SanitizeLabels.class.js exists, this file still loads
+const SanitizeLabelsModule = await import("../../src/lib/utils/SanitizeLabels.class.js").catch(() => null);
+const SanitizeLabels = (SanitizeLabelsModule === null) ? null : SanitizeLabelsModule.default;
 
 /**
  * DebugAndLog Sanitize Integration Tests
@@ -168,5 +172,64 @@ describe("DebugAndLog sanitize mode by environment", () => {
 			.trim();
 		expect(second).not.toContain("******6789");
 		expect(second).toContain(MASK);
+	});
+
+	// Added by spec 1-4-2-sanitize-let-an-application-add-its-own-label (Requirements 4, 11.5 and 11.8).
+	// Uses the console spies and environment handling of the enclosing describe. DebugAndLog.warn is not
+	// mocked, because it is one of the writers tested, and no invalid entry is set
+	describe("DebugAndLog with a custom label", () => {
+		const SUBSTRING_VARIABLE = "CACHE_DATA_SANITIZE_LABELS";
+		const EXACT_VARIABLE = "CACHE_DATA_SANITIZE_EXACT_LABELS";
+		const CUSTOM_VALUE = "EXAMPLE-value-0123456789";
+		const customObject = () => ({ "x-acme-auth": CUSTOM_VALUE, user: "jane" });
+
+		let savedRaw;
+
+		beforeEach(() => {
+			savedRaw = {
+				[SUBSTRING_VARIABLE]: process.env[SUBSTRING_VARIABLE],
+				[EXACT_VARIABLE]: process.env[EXACT_VARIABLE]
+			};
+			delete process.env[EXACT_VARIABLE];
+			SanitizeLabels?.resetForTesting?.();
+			// Set before the first object is logged (Requirement 11.5)
+			process.env[SUBSTRING_VARIABLE] = "x-acme-auth";
+		});
+
+		afterEach(() => {
+			for (const name of [SUBSTRING_VARIABLE, EXACT_VARIABLE]) {
+				if (savedRaw[name] === undefined) {
+					delete process.env[name];
+				} else {
+					process.env[name] = savedRaw[name];
+				}
+			}
+			SanitizeLabels?.resetForTesting?.();
+		});
+
+		describe.each(["log", "warn", "error"])("%s()", (method) => {
+			it("masks the value under the custom label in full in PROD", async () => {
+				process.env.CACHE_DATA_ENV = "PROD";
+				expect(DebugAndLog.isProduction()).toBe(true);
+				await writers[method](customObject());
+				const line = lineOf(method);
+				expect(line).toContain("My Object");
+				expect(line).toContain("jane");
+				expect(line).toContain(MASK);
+				expect(line).not.toContain("6789");
+				expect(line).not.toContain("EXAMPLE");
+			});
+
+			it("masks the value under the custom label in Tail mode in DEV", async () => {
+				process.env.CACHE_DATA_ENV = "DEV";
+				expect(DebugAndLog.isProduction()).toBe(false);
+				await writers[method](customObject());
+				const line = lineOf(method);
+				expect(line).toContain("My Object");
+				expect(line).toContain("jane");
+				expect(line).toContain("******6789");
+				expect(line).not.toContain("EXAMPLE");
+			});
+		});
 	});
 });

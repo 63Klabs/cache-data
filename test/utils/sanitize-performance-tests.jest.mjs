@@ -1,5 +1,10 @@
 import { describe, it, expect, jest } from "@jest/globals";
 import { sanitize } from "../../src/lib/tools/index.js";
+// Added by spec 1-4-2-sanitize-let-an-application-add-its-own-label for the describe at the caps
+import { beforeEach, afterEach } from "@jest/globals";
+// >! Loaded with a catch so that, before SanitizeLabels.class.js exists, this file still loads
+const SanitizeLabelsModule = await import("../../src/lib/utils/SanitizeLabels.class.js").catch(() => null);
+const SanitizeLabels = (SanitizeLabelsModule === null) ? null : SanitizeLabelsModule.default;
 
 /**
  * Sanitize Performance Tests
@@ -27,6 +32,18 @@ import { sanitize } from "../../src/lib/tools/index.js";
  * and without a "{" after the run; JSON strings with a token past the
  * Candidate budget; and number literals that grow when made canonical ("1e20"
  * repeated in one body).
+ * Spec 1-4-2-sanitize-let-an-application-add-its-own-label (Requirements 10.1
+ * to 10.3) adds six cases with both Label variables at the caps, 50 words of 64
+ * label characters each in CACHE_DATA_SANITIZE_LABELS and in
+ * CACHE_DATA_SANITIZE_EXACT_LABELS: a long run of label characters; a custom
+ * word minus its last character, repeated; "&" plus a custom word plus "=",
+ * repeated; 250 label characters before a custom word, repeated; a custom exact
+ * word then a label character, repeated; and many JSON strings that each hold a
+ * custom word. The words share a long prefix with the "a" runs, a costly pairing
+ * for the scan (that spec's design.md F2). Their describe sets both variables in
+ * its beforeEach, before the measured calls, and restores or deletes them in its
+ * afterEach. The cases above are unchanged and are meant to run with both
+ * variables unset.
  * Doubling the input must take less than four times as long. The assertion is
  * a ratio of two timings taken on the same machine, with no absolute time
  * bound, so a slow shared CI runner does not fail it.
@@ -118,6 +135,66 @@ describe("sanitize() time grows linearly with input size", () => {
 	];
 
 	it.each(cases)("%s: doubling the input takes less than four times as long", (name, build, small, large) => {
+		const smallInput = build(small);
+		const largeInput = build(large);
+		expect(jsonLength(smallInput)).toBeLessThan(MAX_LENGTH);
+		expect(jsonLength(largeInput)).toBeLessThan(MAX_LENGTH);
+
+		const smallMs = medianTimePerCall(smallInput);
+		const largeMs = medianTimePerCall(largeInput);
+		const ratio = largeMs / smallMs;
+
+		expect(ratio).toBeLessThan(MAX_RATIO);
+	}, 60000);
+});
+
+// Added by spec 1-4-2-sanitize-let-an-application-add-its-own-label (Requirements 10.2 and 10.3)
+describe("sanitize() time grows linearly with input size, with both label variables at the caps", () => {
+	const SUBSTRING_VARIABLE = "CACHE_DATA_SANITIZE_LABELS";
+	const EXACT_VARIABLE = "CACHE_DATA_SANITIZE_EXACT_LABELS";
+	const CAP_TAGS = "bcdefghijklmnopqrstuvwxyz";
+	const capTag = (i) => CAP_TAGS[Math.floor(i / 25)] + CAP_TAGS[i % 25];
+	// 50 distinct words of 64 label characters each. They share a long prefix with the "a" runs below, which
+	// is a costly pairing for the scan (design.md F2), so the ratio is measured where it matters
+	const CAP_SUBSTRING_WORDS = Array.from({ length: 50 }, (_, i) => "a".repeat(62) + capTag(i));
+	const CAP_EXACT_WORDS = Array.from({ length: 50 }, (_, i) => "a".repeat(61) + "x" + capTag(i));
+	const W = CAP_SUBSTRING_WORDS[0];
+	const E = CAP_EXACT_WORDS[0];
+	const capCases = [
+		["a long run of label characters", (k) => ({ value: "a".repeat(k) }), 45000, 90000],
+		["a custom word minus its last character, repeated", (k) => ({ value: W.slice(0, 63).repeat(k) }), 1400, 2800],
+		["& + custom word + =, repeated", (k) => ({ value: ("&" + W + "=").repeat(k) }), 1400, 2800],
+		["250 label characters before a custom word, repeated", (k) => ({ value: ("a".repeat(250) + W + " ").repeat(k) }), 300, 600],
+		["a custom exact word then a label character, repeated", (k) => ({ value: (E + "b").repeat(k) }), 1400, 2800],
+		["many JSON strings that each hold a custom word", (k) => ({ items: Array.from({ length: k }, () => "{\"" + W + "\":1}") }), 450, 900]
+	];
+
+	let savedRaw;
+
+	beforeEach(() => {
+		savedRaw = {
+			[SUBSTRING_VARIABLE]: process.env[SUBSTRING_VARIABLE],
+			[EXACT_VARIABLE]: process.env[EXACT_VARIABLE]
+		};
+		SanitizeLabels?.resetForTesting?.();
+		// Set before the measured calls, so the warm-up call already resolves the Setting
+		process.env[SUBSTRING_VARIABLE] = CAP_SUBSTRING_WORDS.join(",");
+		process.env[EXACT_VARIABLE] = CAP_EXACT_WORDS.join(",");
+	});
+
+	afterEach(() => {
+		for (const name of [SUBSTRING_VARIABLE, EXACT_VARIABLE]) {
+			if (savedRaw[name] === undefined) {
+				delete process.env[name];
+			} else {
+				process.env[name] = savedRaw[name];
+			}
+		}
+		SanitizeLabels?.resetForTesting?.();
+		jest.restoreAllMocks();
+	});
+
+	it.each(capCases)("%s: doubling the input takes less than four times as long", (name, build, small, large) => {
 		const smallInput = build(small);
 		const largeInput = build(large);
 		expect(jsonLength(smallInput)).toBeLessThan(MAX_LENGTH);

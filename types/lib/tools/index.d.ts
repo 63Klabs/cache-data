@@ -2252,6 +2252,21 @@ export function printMsg(): void;
  * kept as it was, byte for byte. A string with something masked is written as
  * compact JSON, so its whitespace and escape forms can change.
  *
+ * An application can add its own labels with two environment variables,
+ * which sanitize() reads on every call. `CACHE_DATA_SANITIZE_LABELS` adds
+ * words that are matched anywhere in a label, as `key` is, and
+ * `CACHE_DATA_SANITIZE_EXACT_LABELS` adds words that are matched only as
+ * the whole label, as `pin` is. Each holds a comma-separated list, such as
+ * `x-acme-auth,accountNumber`. An entry must be 1 to 64 characters of
+ * `A-Z`, `a-z`, `0-9`, `_` and `-`. It is folded to lowercase, and at most
+ * 50 entries are used per variable. An invalid entry is dropped and the
+ * other entries still apply. One `DebugAndLog.warn` line per variable and
+ * value gives the positions of the dropped entries, never their text. A
+ * value under an added label is masked by the same rules and in the same
+ * mode as under a built-in label. When both variables are unset or empty,
+ * the output is unchanged. The mode is chosen by `options.shouldMaskAll`,
+ * not by the environment.
+ *
  * By default each value keeps its last few characters, as obfuscate() does.
  * In a URL these are the last characters of the user info, which come from
  * the password when there is one. When `options.shouldMaskAll` is truthy,

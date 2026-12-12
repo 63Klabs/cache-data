@@ -281,6 +281,10 @@ CACHE_DATA_TIME_ZONE_FOR_INTERVAL=America/Chicago
 CACHE_DATA_LOG_LEVEL=5
 CACHE_DATA_ENV=DEV
 
+# sanitize() labels (comma-separated, see docs/features/tools/README.md)
+CACHE_DATA_SANITIZE_LABELS=x-acme-auth,accountNumber
+CACHE_DATA_SANITIZE_EXACT_LABELS=acct
+
 # Alternative logging variables
 LOG_LEVEL=DEBUG
 AWS_LAMBDA_LOG_LEVEL=DEBUG
