@@ -20,7 +20,7 @@ ApiRequest automatically creates X-Ray subsegments for each API request when run
 
 - **Unique naming**: Each request gets a unique subsegment name
 - **Request metadata**: Method, host, path, and custom notes
-- **Response metadata**: Status code and timing information
+- **Response metadata**: Status code and timing information. The response data that ApiRequest adds to a trace is the status code only. Upstream response headers are not added to the trace. `ApiRequest.send()` still returns those headers to your application in the response `headers` property.
 - **Retry tracking**: Number of retry attempts and outcomes
 - **Pagination tracking**: Number of pages and items retrieved
 - **Timing information**: Duration of the complete request including retries and pagination
@@ -203,6 +203,16 @@ annotation.pagination_pages > 10
 ## Metadata
 
 Metadata provides detailed information about the request but is not indexed for searching.
+
+### Response Data
+
+The `http` metadata that ApiRequest adds records the request method, host and URL (without the query string) and the response status code. It does not include upstream response headers. Your application still receives the upstream headers in the `headers` property of the object returned by `ApiRequest.send()`.
+
+### Data Written to Traces as Given
+
+> **Important**: ApiRequest writes `note`, `request_note`, the host and path, and the contents of the `retry` and `pagination` configuration to trace annotations and metadata exactly as you supply them. ApiRequest does not filter, mask, or validate these values. Do not put credentials, session values, or personal data in them.
+
+Data that the AWS X-Ray SDK or the Powertools Tracer capture on their own is outside what ApiRequest controls.
 
 ### Configuration Metadata
 

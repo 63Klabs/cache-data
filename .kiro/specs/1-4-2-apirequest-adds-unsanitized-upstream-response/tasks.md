@@ -105,41 +105,41 @@ Ordering follows [design.md](design.md). This spec deletes two `headers: res.hea
     - **EXPECTED OUTCOME:** no new error or warning in `ApiRequest.class.js` compared with task 1.2. Fix any error in the new files other than undeclared Jest globals
     - _Requirements: 10.1_
 
-- [ ] 4. Checkpoint: code and tests complete
+- [x] 4. Checkpoint: code and tests complete
   - [x] 4.1 Run the type test
     - Run `npm run test:types`. **EXPECTED OUTCOME:** exit code 0
     - _Requirements: 5.1, 10.2_
-  - [-] 4.2 Run the full suite
+  - [x] 4.2 Run the full suite
     - Run `timeout 900 npm test`. **EXPECTED OUTCOME:** exit code 0, or only the pre-existing failures recorded in task 1.1
     - If a failure is new, find the cause and fix it. If it is in an existing test, stop and report it to the user
     - _Requirements: 6.15, 10.1_
-  - [~] 4.3 Run the property test under three seeds
+  - [x] 4.3 Run the property test under three seeds
     - Run the new test file alone three times, with `FC_SEED=1`, `FC_SEED=271828` and `FC_SEED=1171791119`, using the direct Jest command
     - **EXPECTED OUTCOME:** all three runs pass. Record the seeds in the completion notes
     - _Requirements: 6.10, 10.4_
-  - [~] 4.4 Check for stray processes
+  - [x] 4.4 Check for stray processes
     - Run `ps aux | grep -E "jest|xray" | grep -v grep`. **EXPECTED OUTCOME:** nothing
     - _Requirements: 10.5_
 
-- [ ] 5. Write the documentation
-  - [~] 5.1 Update the X-Ray guide
+- [x] 5. Write the documentation
+  - [x] 5.1 Update the X-Ray guide
     - In `docs/features/tools/api-request-xray.md`, "X-Ray in ApiRequest", change the **Response metadata** bullet to say that package-created response trace data records the status code and does not include upstream response headers, and that `ApiRequest.send()` still returns those headers to the application
     - In "Metadata", after the opening sentence and before "Configuration Metadata", add the response-data paragraph and the `> **Important**:` security note of design.md "Documentation design": `note`, `request_note`, the host and path, and retry and pagination configuration are written to traces as given; applications must not put credentials, session values or personal data in them; the package does not filter them; data captured on its own by the AWS X-Ray SDK or the Powertools Tracer is outside `ApiRequest` control
     - Do not describe what the SDK or Powertools capture, a header allowlist, a masking option or a response-header example
     - Correct any statement recorded in task 1.3. Change no other file under `docs/` unless task 1.3 found a wrong statement there
     - Review the diff: headings, section order and examples are unchanged
     - _Requirements: 7.1 to 7.7, 7.9_
-  - [~] 5.2 Run the documentation tests
+  - [x] 5.2 Run the documentation tests
     - Run `timeout 300 node --experimental-vm-modules node_modules/jest/bin/jest.js test/documentation/`. **EXPECTED OUTCOME:** every test passes, or only failures recorded in task 1.1
     - Run `node scripts/audit-documentation.mjs` and confirm it reports no new problem for `ApiRequest.class.js` or `api-request-xray.md`
     - _Requirements: 7.8_
 
-- [ ] 6. Update CHANGELOG.md, finish and close the issue
-  - [~] 6.1 Repeat the version lookup
+- [x] 6. Update CHANGELOG.md, finish and close the issue
+  - [x] 6.1 Repeat the version lookup
     - Read `version` from `package.json` and find the heading that starts with `## v<version> ` in `CHANGELOG.md`, following `.kiro/steering/changelog-convention-package.md`
     - **EXPECTED OUTCOME:** `package.json` says `1.4.2` and `## v1.4.2 (unreleased)` exists once. If the heading is dated or missing, if there is more than one `(unreleased)` heading, or if the version differs, stop and ask the user
     - _Requirements: 8.1, 8.2_
-  - [~] 6.2 Add the entry
+  - [x] 6.2 Add the entry
     - Under `## v1.4.2 (unreleased)`, `### Security`, add one entry after the last existing entry of that section and its sub-bullets
     - The entry states that `ApiRequest` no longer adds upstream response headers to its X-Ray metadata or to the HTTP data of its subsegment; the response status is kept; the response returned to the application is unchanged; traces written by v1.1.4 through v1.4.1 with X-Ray enabled may contain response-header values, so upgrade and review the retention and access of those traces; data captured by the X-Ray SDK or the Powertools Tracer is not changed
     - End it with `[Spec: 1-4-2-apirequest-adds-unsanitized-upstream-response](.kiro/specs/1-4-2-apirequest-adds-unsanitized-upstream-response/) addresses [#279](https://github.com/63klabs/cache-data/issues/279)`, using the issues URL from `bugs.url` in `package.json`
@@ -147,14 +147,14 @@ Ordering follows [design.md](design.md). This spec deletes two `headers: res.hea
     - Check that it holds no header-value example and no reproduction steps
     - Review the diff: only the new entry was added
     - _Requirements: 8.3 to 8.10_
-  - [~] 6.3 Final check
+  - [x] 6.3 Final check
     - Run `timeout 900 npm test`. **EXPECTED OUTCOME:** exit code 0, or only the pre-existing failures recorded in task 1.1
     - Run `npm run test:types`. **EXPECTED OUTCOME:** exit code 0
     - Run `ps aux | grep -E "jest|xray" | grep -v grep`. **EXPECTED OUTCOME:** nothing
     - Run `git status --short`. **EXPECTED OUTCOME:** changes only in `src/lib/tools/ApiRequest.class.js`, `test/request/api-request-xray-trace-tests.jest.mjs`, `test/request/fixtures/api-request-xray-trace-fixture.cjs`, `docs/features/tools/api-request-xray.md`, `CHANGELOG.md` and this spec directory
     - If any check fails, stop and report it; do not continue to task 6.4
     - _Requirements: 9.1, 10.1, 10.2, 10.5, 10.6_
-  - [~] 6.4 Close GitHub issue #279
+  - [x] 6.4 Close GitHub issue #279
     - Run `gh issue view 279 --repo 63Klabs/cache-data --json state,title`
     - **EXPECTED OUTCOME:** `state` is `OPEN` and `title` is `ApiRequest adds unsanitized upstream response headers to X-Ray metadata`. If the issue is closed or the title differs, do not comment or close; report the state to the user
     - Run exactly `gh issue close 279 --repo 63Klabs/cache-data --comment "Addressed in v1.4.2"`
