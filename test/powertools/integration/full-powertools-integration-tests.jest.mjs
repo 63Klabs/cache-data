@@ -38,6 +38,8 @@ describe("Full Powertools Integration (all packages available)", () => {
 	beforeEach(() => {
 		envSnapshot = saveEnv();
 		clearPowertoolsEnv();
+		// Opt in: an unset master flag no longer enables any capability
+		process.env.CACHE_DATA_POWERTOOLS = "true";
 		resetForTesting();
 	});
 
@@ -399,6 +401,9 @@ describe("Full Powertools Integration (all packages available)", () => {
 
 			const metricsInstance = metrics.instance;
 			const publishSpy = jest.spyOn(metricsInstance, "publishStoredMetrics");
+
+			// flush() publishes only when the store holds a metric (Requirement 7.1)
+			metricsInstance.addMetric("CacheHit", "Count", 1);
 
 			expect(() => metrics.flush()).not.toThrow();
 			expect(publishSpy).toHaveBeenCalled();

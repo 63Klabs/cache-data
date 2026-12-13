@@ -318,7 +318,9 @@ describe("Backwards Compatibility Integration Tests", () => {
 
 	describe("4. All existing environment variables still work", () => {
 
-		it("should respect CacheData_AWSXRayOn environment variable", () => {
+		// Spec 1-4-2 (Requirement 2.4 / 2.7): with CACHE_DATA_POWERTOOLS=false, initPowertools()
+		// returns early and no tracing provider is created. X-Ray env var handling stays in AWS.classes.js.
+		it("should leave the Powertools tracing provider null when CacheData_AWSXRayOn is set and Powertools is disabled", () => {
 			const script = `
 				process.env.CACHE_DATA_POWERTOOLS = "false";
 				process.env.CacheData_AWSXRayOn = "true";
@@ -328,9 +330,9 @@ describe("Backwards Compatibility Integration Tests", () => {
 				const { initPowertools, getActiveTracingProvider } = require("./src/lib/tools/PowertoolsInit.js");
 				initPowertools();
 				const provider = getActiveTracingProvider();
-				// When Powertools is disabled but XRay is on, should use RawXRayProvider
-				if (!provider || provider.constructor.name === "NoOpTracingProvider") {
-					console.log("FAIL: Expected RawXRayProvider, got " + (provider ? provider.constructor.name : "null"));
+				// When Powertools is disabled, initPowertools() returns early (Requirement 2.4): provider is null
+				if (provider !== null) {
+					console.log("FAIL: Expected null, got " + provider.constructor.name);
 					process.exit(1);
 				}
 				console.log("OK");
@@ -350,7 +352,7 @@ describe("Backwards Compatibility Integration Tests", () => {
 			expect(result.trim()).toBe("OK");
 		});
 
-		it("should respect CACHE_DATA_AWS_X_RAY_ON environment variable", () => {
+		it("should leave the Powertools tracing provider null when CACHE_DATA_AWS_X_RAY_ON is set and Powertools is disabled", () => {
 			const script = `
 				process.env.CACHE_DATA_POWERTOOLS = "false";
 				process.env.CACHE_DATA_AWS_X_RAY_ON = "true";
@@ -360,8 +362,8 @@ describe("Backwards Compatibility Integration Tests", () => {
 				const { initPowertools, getActiveTracingProvider } = require("./src/lib/tools/PowertoolsInit.js");
 				initPowertools();
 				const provider = getActiveTracingProvider();
-				if (!provider || provider.constructor.name === "NoOpTracingProvider") {
-					console.log("FAIL: Expected RawXRayProvider, got " + (provider ? provider.constructor.name : "null"));
+				if (provider !== null) {
+					console.log("FAIL: Expected null, got " + provider.constructor.name);
 					process.exit(1);
 				}
 				console.log("OK");
@@ -381,7 +383,7 @@ describe("Backwards Compatibility Integration Tests", () => {
 			expect(result.trim()).toBe("OK");
 		});
 
-		it("should disable tracing when neither XRay env var is set and Powertools is disabled", () => {
+		it("should leave the Powertools tracing provider null when neither XRay env var is set and Powertools is disabled", () => {
 			const script = `
 				process.env.CACHE_DATA_POWERTOOLS = "false";
 				delete process.env.CacheData_AWSXRayOn;
@@ -392,8 +394,8 @@ describe("Backwards Compatibility Integration Tests", () => {
 				const { initPowertools, getActiveTracingProvider } = require("./src/lib/tools/PowertoolsInit.js");
 				initPowertools();
 				const provider = getActiveTracingProvider();
-				if (!provider || provider.constructor.name !== "NoOpTracingProvider") {
-					console.log("FAIL: Expected NoOpTracingProvider, got " + (provider ? provider.constructor.name : "null"));
+				if (provider !== null) {
+					console.log("FAIL: Expected null, got " + provider.constructor.name);
 					process.exit(1);
 				}
 				console.log("OK");

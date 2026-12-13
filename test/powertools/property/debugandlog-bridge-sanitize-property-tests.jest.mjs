@@ -38,9 +38,10 @@
  * Neither fc.assert call passes a `seed` option, so the global FC_SEED hook
  * applies (Requirement 5.12).
  *
- * Setup: beforeEach saves the Powertools variables (POWERTOOLS_ENV_VARS),
- * POWERTOOLS_LOG_LEVEL and every name in DebugAndLog.ALLOWED_ENV_TYPE_VAR_NAMES
- * with saveEnv(), deletes them, spies on the console methods, then calls
+ * Setup: beforeEach saves the Powertools variables (POWERTOOLS_ENV_VARS, which
+ * include CACHE_DATA_POWERTOOLS_LOGGER), POWERTOOLS_LOG_LEVEL and every name in
+ * DebugAndLog.ALLOWED_ENV_TYPE_VAR_NAMES with saveEnv(), deletes them, sets
+ * CACHE_DATA_POWERTOOLS_LOGGER=true to opt in to the Logger bridge, spies on the console methods, then calls
  * resetForTesting() and initPowertools() so the real @aws-lambda-powertools/logger
  * is behind an active bridge. The info, warn, error and debug methods of the
  * Logger instance are spied on with an empty implementation so nothing is
@@ -171,13 +172,18 @@ describe("DebugAndLog Bridge path sanitize properties", () => {
 	beforeEach(() => {
 		envSnapshot = saveEnv([
 			...POWERTOOLS_ENV_VARS,
+			"CACHE_DATA_POWERTOOLS_LOGGER",
 			"POWERTOOLS_LOG_LEVEL",
 			...DebugAndLog.ALLOWED_ENV_TYPE_VAR_NAMES
 		]);
 		clearPowertoolsEnv();
 		clearPowertoolsEnv(["POWERTOOLS_LOG_LEVEL", ...DebugAndLog.ALLOWED_ENV_TYPE_VAR_NAMES]);
 
-		// initLogger() writes a console.warn line, so the console is spied on before init
+		// The Logger bridge starts only when the function opts in
+		process.env.CACHE_DATA_POWERTOOLS_LOGGER = "true";
+
+		// An opted-in initPowertools() writes one console.info summary line,
+		// so the console is spied on before init
 		consoleSpies = {};
 		for (const method of CONSOLE_METHODS) {
 			consoleSpies[method] = jest.spyOn(console, method).mockImplementation(() => {});

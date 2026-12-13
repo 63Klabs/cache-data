@@ -75,6 +75,7 @@ const EXPECTED_TOOLS_EXPORTS = [
 	'Connections',
 	'DebugAndLog',
 	'ImmutableObject',
+	'PowertoolsInit',
 	'RequestInfo',
 	'Response',
 	'ResponseDataModel',

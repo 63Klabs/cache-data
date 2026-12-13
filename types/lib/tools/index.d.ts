@@ -865,6 +865,15 @@ export class DebugAndLog {
 	 * @param obj - Optional object with error details
 	 */
 	static error(message: string, obj?: object | null): Promise<void>;
+
+	/**
+	 * Adds the Lambda context to the Powertools Logger for the current invocation.
+	 * Does nothing unless the Powertools Logger integration is active, or when context is
+	 * null, undefined or not an object. Never throws. Called by the ClientRequest constructor.
+	 *
+	 * @param context - Lambda context object passed to the handler
+	 */
+	static addLambdaContext(context: object | null | undefined): void;
 }
 
 /**
@@ -2371,6 +2380,27 @@ export function hashThisData(
 		iterations?: number;
 	}
 ): string;
+
+/**
+ * Flushes buffered Powertools metrics. Response.finalize() calls it. Does nothing unless the
+ * Powertools metrics integration is active, publishes only when metrics are stored, and never throws.
+ *
+ * @example
+ * tools.flushMetrics();
+ */
+export function flushMetrics(): void;
+
+/**
+ * State of the Powertools integration. The object is frozen and holds only getState().
+ *
+ * @example
+ * const state = tools.PowertoolsInit.getState();
+ * // { tracer: false, logger: false, metrics: false } unless the function opted in
+ */
+export declare const PowertoolsInit: Readonly<{
+	/** Returns which Powertools capabilities started. All false unless the function opted in. */
+	getState(): { tracer: boolean; logger: boolean; metrics: boolean };
+}>;
 
 // ---------------------------------------------------------------------------
 // Variables

@@ -301,13 +301,16 @@ class MetricsHelper {
 	}
 
 	/**
-	 * Flush all buffered metrics.
+	 * Flush buffered metrics.
 	 * 
-	 * Calls publishStoredMetrics() on the underlying Metrics instance to emit
-	 * any buffered metrics. Should be called at the end of each Lambda invocation.
+	 * Calls publishStoredMetrics() on the underlying Metrics instance only when
+	 * hasStoredMetrics() reports at least one stored metric, so an empty store
+	 * writes nothing. _emit() publishes after every metric, so the store is usually
+	 * empty at the end of an invocation.
 	 * 
-	 * If flush fails, a warning is logged and no exception is thrown.
+	 * If either call fails, a warning is logged and no exception is thrown.
 	 * 
+	 * @returns {void}
 	 * @example
 	 * // At end of Lambda handler
 	 * helper.flush();
@@ -317,7 +320,9 @@ class MetricsHelper {
 			return;
 		}
 		try {
-			this.#metrics.publishStoredMetrics();
+			if (this.#metrics.hasStoredMetrics()) {
+				this.#metrics.publishStoredMetrics();
+			}
 		} catch (error) {
 			console.warn(`[WARN] MetricsHelper.flush failed: ${error?.message || "Unknown error"}`);
 		}

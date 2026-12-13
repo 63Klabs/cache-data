@@ -110,12 +110,21 @@ describe("PowertoolsInit", () => {
 			expect(isCapabilityEnabled(null, false, false)).toBe(false);
 		});
 
-		it("should return isImportable when neither flag is false", () => {
-			expect(isCapabilityEnabled(null, null, true)).toBe(true);
+		it("should return false when neither flag is true, even if the package is importable", () => {
+			expect(isCapabilityEnabled(null, null, true)).toBe(false);
 			expect(isCapabilityEnabled(null, null, false)).toBe(false);
+		});
+
+		it("should return true when the master flag or the capability flag is true and the package is importable", () => {
 			expect(isCapabilityEnabled(true, null, true)).toBe(true);
+			expect(isCapabilityEnabled(null, true, true)).toBe(true);
 			expect(isCapabilityEnabled(true, true, true)).toBe(true);
+		});
+
+		it("should return false when the package is not importable, even if a flag is true", () => {
+			expect(isCapabilityEnabled(true, null, false)).toBe(false);
 			expect(isCapabilityEnabled(null, true, false)).toBe(false);
+			expect(isCapabilityEnabled(true, true, false)).toBe(false);
 		});
 	});
 
@@ -182,6 +191,7 @@ describe("PowertoolsInit", () => {
 
 		it("should detect Powertools packages when installed (devDependencies)", () => {
 			// Powertools packages are in devDependencies, so they should be importable
+			process.env.CACHE_DATA_POWERTOOLS = "true";
 			const state = initPowertools();
 			expect(state.tracer).toBe(true);
 			expect(state.logger).toBe(true);
@@ -208,6 +218,7 @@ describe("PowertoolsInit", () => {
 
 	describe("getActiveTracingProvider()", () => {
 		it("should return a TracingProvider instance after initialization", () => {
+			process.env.CACHE_DATA_POWERTOOLS = "true";
 			initPowertools();
 			const provider = getActiveTracingProvider();
 			expect(provider).not.toBe(null);
@@ -216,19 +227,20 @@ describe("PowertoolsInit", () => {
 
 		it("should return PowertoolsTracerProvider when tracer is available and enabled", () => {
 			// Powertools packages are in devDependencies, so tracer is available
+			process.env.CACHE_DATA_POWERTOOLS = "true";
 			initPowertools();
 			const provider = getActiveTracingProvider();
 			expect(provider.name).toBe("powertools-tracer");
 		});
 
-		it("should return NoOpTracingProvider when all tracing is disabled", () => {
+		it("provider is null when CACHE_DATA_POWERTOOLS is false", () => {
 			process.env.CACHE_DATA_POWERTOOLS = "false";
 			initPowertools();
-			const provider = getActiveTracingProvider();
-			expect(provider.name).toBe("none");
+			expect(getActiveTracingProvider()).toBe(null);
 		});
 
 		it("should return RawXRayProvider when tracer disabled but X-Ray env is on", () => {
+			process.env.CACHE_DATA_POWERTOOLS = "true";
 			process.env.CACHE_DATA_POWERTOOLS_TRACER = "false";
 			process.env.CacheData_AWSXRayOn = "true";
 			initPowertools();
@@ -237,6 +249,7 @@ describe("PowertoolsInit", () => {
 		});
 
 		it("should return RawXRayProvider when CACHE_DATA_AWS_X_RAY_ON is set and tracer disabled", () => {
+			process.env.CACHE_DATA_POWERTOOLS = "true";
 			process.env.CACHE_DATA_POWERTOOLS_TRACER = "false";
 			process.env.CACHE_DATA_AWS_X_RAY_ON = "1";
 			initPowertools();
@@ -245,6 +258,7 @@ describe("PowertoolsInit", () => {
 		});
 
 		it("should return NoOpTracingProvider when tracer disabled and X-Ray off", () => {
+			process.env.CACHE_DATA_POWERTOOLS = "true";
 			process.env.CACHE_DATA_POWERTOOLS_TRACER = "false";
 			initPowertools();
 			const provider = getActiveTracingProvider();
@@ -253,6 +267,7 @@ describe("PowertoolsInit", () => {
 
 		it("should prefer PowertoolsTracerProvider over RawXRayProvider when both available", () => {
 			// Both tracer importable and X-Ray env on
+			process.env.CACHE_DATA_POWERTOOLS = "true";
 			process.env.CacheData_AWSXRayOn = "true";
 			initPowertools();
 			const provider = getActiveTracingProvider();
@@ -262,6 +277,7 @@ describe("PowertoolsInit", () => {
 
 	describe("getLoggerBridge()", () => {
 		it("should return a LoggerBridge instance when logger is enabled", () => {
+			process.env.CACHE_DATA_POWERTOOLS = "true";
 			initPowertools();
 			const bridge = getLoggerBridge();
 			expect(bridge).not.toBe(null);
@@ -271,6 +287,7 @@ describe("PowertoolsInit", () => {
 
 	describe("getMetricsHelper()", () => {
 		it("should return a MetricsHelper instance when metrics is enabled", () => {
+			process.env.CACHE_DATA_POWERTOOLS = "true";
 			initPowertools();
 			const metrics = getMetricsHelper();
 			expect(metrics).not.toBe(null);
@@ -283,6 +300,7 @@ describe("PowertoolsInit", () => {
 			const internals = TestHarness.getInternals();
 			expect(typeof internals.parseEnvFlag).toBe("function");
 			expect(typeof internals.isCapabilityEnabled).toBe("function");
+			expect(typeof internals.isOptedIn).toBe("function");
 			expect(typeof internals.tryImport).toBe("function");
 			expect(typeof internals.resetForTesting).toBe("function");
 			expect(internals.powertoolsState).toBeDefined();

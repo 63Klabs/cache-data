@@ -45,7 +45,8 @@ const toolsExports = [
 	'CachedParameterSecrets', 'printMsg', 'sanitize', 'obfuscate', 'hashThisData',
 	'nodeVer', 'nodeVerMajor', 'nodeVerMinor', 'nodeVerMajorMinor',
 	'jsonGenericResponse', 'htmlGenericResponse', 'rssGenericResponse',
-	'xmlGenericResponse', 'textGenericResponse'
+	'xmlGenericResponse', 'textGenericResponse',
+	'PowertoolsInit', 'flushMetrics'
 ];
 
 const cacheExports = ['Cache', 'CacheableDataAccess', 'TestHarness'];

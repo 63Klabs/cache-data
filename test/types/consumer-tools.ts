@@ -153,6 +153,20 @@ async function testDebugAndLog(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
+// Powertools integration state, metrics flush and Lambda context
+// Validates: Requirements 4.7, 4.8, 5.12, 12.21
+// ---------------------------------------------------------------------------
+function testPowertools(): void {
+	const state: { tracer: boolean; logger: boolean; metrics: boolean } = tools.PowertoolsInit.getState();
+	const flushed: void = tools.flushMetrics();
+	const added: void = tools.DebugAndLog.addLambdaContext({ awsRequestId: "c0ffee00-0000-4000-8000-000000000001" });
+	tools.DebugAndLog.addLambdaContext(null);
+	// @ts-expect-error initPowertools is private and not declared
+	tools.PowertoolsInit.initPowertools();
+	void state; void flushed; void added;
+}
+
+// ---------------------------------------------------------------------------
 // Connection classes
 // ---------------------------------------------------------------------------
 const conn = new tools.Connection({

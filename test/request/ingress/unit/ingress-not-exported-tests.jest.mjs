@@ -55,6 +55,7 @@ const EXPECTED_TOOLS = [
 	"Connections",
 	"DebugAndLog",
 	"ImmutableObject",
+	"PowertoolsInit",
 	"RequestInfo",
 	"Response",
 	"ResponseDataModel",

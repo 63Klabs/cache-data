@@ -202,7 +202,8 @@ describe("Property 1: Detection Independence and No-Throw Guarantee", () => {
 						resetForTesting();
 						envContext.clear();
 
-						// Disable one specific capability
+						// Opt in with the master flag, then disable one specific capability
+						process.env.CACHE_DATA_POWERTOOLS = "true";
 						const disabledCapability = capabilities[disableIndex];
 						process.env[`CACHE_DATA_POWERTOOLS_${disabledCapability}`] = "false";
 
@@ -220,7 +221,7 @@ describe("Property 1: Detection Independence and No-Throw Guarantee", () => {
 						}
 					}
 				),
-				{ numRuns: 10 } // Only 3 possible values, but run a few times for confidence
+				{ numRuns: 100 } // Only 3 possible values; in-process property tests use at least 100 runs
 			);
 		});
 
@@ -239,6 +240,9 @@ describe("Property 1: Detection Independence and No-Throw Guarantee", () => {
 					(disableTracer, disableLogger, disableMetrics) => {
 						resetForTesting();
 						envContext.clear();
+
+						// Opt in with the master flag; unset flags no longer enable a capability
+						process.env.CACHE_DATA_POWERTOOLS = "true";
 
 						if (disableTracer) {
 							process.env.CACHE_DATA_POWERTOOLS_TRACER = "false";
@@ -277,7 +281,8 @@ describe("Property 1: Detection Independence and No-Throw Guarantee", () => {
 				resetForTesting();
 				envContext.clear();
 
-				// Simulate availability by using env vars to disable
+				// Opt in with the master flag, then simulate availability by using env vars to disable
+				process.env.CACHE_DATA_POWERTOOLS = "true";
 				if (!combo.tracer) {
 					process.env.CACHE_DATA_POWERTOOLS_TRACER = "0";
 				}

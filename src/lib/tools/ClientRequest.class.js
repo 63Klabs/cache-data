@@ -458,7 +458,7 @@ class ClientRequest extends RequestInfo {
 	 * 4. Global parameter name - Least specific
 	 * 
 	 * @param {Object} event - Lambda API Gateway event object
-	 * @param {Object} context - Lambda context object
+	 * @param {Object} context - Lambda context object. Passed to DebugAndLog.addLambdaContext(), which adds it to Powertools Logger entries when that integration is active
 	 * @example
 	 * // Basic usage
 	 * const clientRequest = new ClientRequest(event, context);
@@ -483,7 +483,8 @@ class ClientRequest extends RequestInfo {
 
 		this.#event = event;
 		this.#context = context;
-
+		// Lambda context for Powertools Logger entries of this invocation. No-op unless the Logger integration is active
+		DebugAndLog.addLambdaContext(context);
 		this.#authenticate();
 
 		const { resource, resourceArray, path, pathArray } = this.#extractResourceAndPath();

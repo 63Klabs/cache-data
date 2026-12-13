@@ -521,7 +521,7 @@ const response = await AWS.s3.client.send(command);
 
 Provides configurable logging with environment-based log levels and automatic sanitization of sensitive data.
 
-Objects passed to the logging functions are sanitized before they are written. In production, and when no environment is set, the object is written in Full mode: every matched value is replaced with `**********` (or `9999999999` for a number) and no character of it is shown. In `DEV` and `TEST` the object is written in Tail mode, which keeps the last few characters of each matched value. Only the object argument is sanitized, not the message string, so do not put a secret in the message. When the Powertools Logger integration is active, the object is sanitized the same way and passed to the Powertools Logger as `details`. See [Sanitize and Obfuscate functions](#sanitize-and-obfuscate-functions) for the value rules and how production is detected. To mask values under label names of your own, see [Adding your own labels](#adding-your-own-labels).
+Objects passed to the logging functions are sanitized before they are written. In production, and when no environment is set, the object is written in Full mode: every matched value is replaced with `**********` (or `9999999999` for a number) and no character of it is shown. In `DEV` and `TEST` the object is written in Tail mode, which keeps the last few characters of each matched value. Only the object argument is sanitized, not the message string, so do not put a secret in the message. When the Powertools Logger integration is active, which happens only when the function opts in (see [AWS Lambda Powertools Integration](./powertools-integration.md)), the object is sanitized the same way and passed to the Powertools Logger as `details`. See [Sanitize and Obfuscate functions](#sanitize-and-obfuscate-functions) for the value rules and how production is detected. To mask values under label names of your own, see [Adding your own labels](#adding-your-own-labels).
 
 ### Log Levels
 
@@ -599,6 +599,27 @@ Environment variables checked (in order):
 Values: `PROD`, `TEST`, `DEV`
 
 **Note**: In production (`PROD`), log level cannot exceed 2 (INFO) for security.
+
+### Adding the Lambda context
+
+`DebugAndLog.addLambdaContext(context)` adds the Lambda context to the Powertools Logger, so that log entries for the current invocation include the request ID, function name, function ARN, memory size, function version and cold-start flag.
+
+- It does nothing unless the Powertools Logger integration is active. The function must opt in as described in [AWS Lambda Powertools Integration](./powertools-integration.md).
+- It does nothing when `context` is `null`, `undefined` or not an object, and it never throws.
+- `new ClientRequest(event, context)` calls it for you.
+- A handler that does not construct a `ClientRequest` should call it at the start of each invocation, because the Powertools Logger keeps the last context it was given.
+
+```javascript
+const { tools: {DebugAndLog} } = require('@63klabs/cache-data');
+
+exports.handler = async (event, context) => {
+  // Refresh the context first, so every log entry carries this invocation's request ID
+  DebugAndLog.addLambdaContext(context);
+
+  DebugAndLog.info('Processing scheduled job');
+  return { statusCode: 200 };
+};
+```
 
 ---
 

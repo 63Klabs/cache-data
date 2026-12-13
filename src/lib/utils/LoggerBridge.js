@@ -13,6 +13,15 @@
  * - Level mapping from DebugAndLog tags to Powertools levels
  * - All methods catch and swallow errors (never throw)
  * 
+ * Lambda context reaches the bridge through `DebugAndLog.addLambdaContext()`,
+ * which the `ClientRequest` constructor calls. Application code does not call
+ * `addContext()` on the bridge directly.
+ * 
+ * The Powertools Logger is constructed with `logLevel: "DEBUG"` so that
+ * `DebugAndLog` does the level filtering. The Logger then accepts every entry
+ * that `DebugAndLog` decides to write. `AWS_LAMBDA_LOG_LEVEL` (Lambda Advanced
+ * Logging Controls) still takes precedence inside the Logger when it is set.
+ * 
  * @private
  * @module src/lib/utils/LoggerBridge
  */
@@ -66,8 +75,9 @@ class LoggerBridge {
 	 * Creates a new LoggerBridge instance.
 	 * 
 	 * Attempts to import @aws-lambda-powertools/logger and create a Logger
-	 * instance with the given service name. If the import fails (package not
-	 * installed), the bridge remains inactive and all methods are safe no-ops.
+	 * instance with the given service name and `logLevel: "DEBUG"`. If the import
+	 * fails (package not installed), the bridge remains inactive and all methods
+	 * are safe no-ops.
 	 * 
 	 * @param {string} serviceName - Service name for the Logger instance
 	 * @example
@@ -82,7 +92,8 @@ class LoggerBridge {
 	constructor(serviceName) {
 		try {
 			const { Logger } = require("@aws-lambda-powertools/logger");
-			this.#logger = new Logger({ serviceName });
+			// DebugAndLog's level is the only package-side filter. AWS_LAMBDA_LOG_LEVEL (ALC) still takes precedence inside the Logger
+			this.#logger = new Logger({ serviceName, logLevel: "DEBUG" });
 		} catch {
 			// @aws-lambda-powertools/logger not available — bridge stays inactive
 			this.#logger = null;

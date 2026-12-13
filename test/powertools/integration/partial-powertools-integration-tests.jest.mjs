@@ -50,6 +50,7 @@ describe("Partial Powertools Integration Tests", () => {
 
 		beforeEach(() => {
 			envContext.set({
+				CACHE_DATA_POWERTOOLS_TRACER: "true",
 				CACHE_DATA_POWERTOOLS_LOGGER: "false",
 				CACHE_DATA_POWERTOOLS_METRICS: "false"
 			});
@@ -106,6 +107,7 @@ describe("Partial Powertools Integration Tests", () => {
 		beforeEach(() => {
 			envContext.set({
 				CACHE_DATA_POWERTOOLS_TRACER: "false",
+				CACHE_DATA_POWERTOOLS_LOGGER: "true",
 				CACHE_DATA_POWERTOOLS_METRICS: "false"
 			});
 		});
@@ -163,6 +165,7 @@ describe("Partial Powertools Integration Tests", () => {
 			envContext.set({
 				CACHE_DATA_POWERTOOLS_TRACER: "false",
 				CACHE_DATA_POWERTOOLS_LOGGER: "false",
+				CACHE_DATA_POWERTOOLS_METRICS: "true",
 				POWERTOOLS_METRICS_NAMESPACE: "TestNamespace"
 			});
 		});
@@ -220,7 +223,9 @@ describe("Partial Powertools Integration Tests", () => {
 
 		it("disabling tracer does not affect logger detection", () => {
 			envContext.set({
-				CACHE_DATA_POWERTOOLS_TRACER: "false"
+				CACHE_DATA_POWERTOOLS_TRACER: "false",
+				CACHE_DATA_POWERTOOLS_LOGGER: "true",
+				CACHE_DATA_POWERTOOLS_METRICS: "true"
 			});
 			initPowertools();
 			const state = getState();
@@ -232,7 +237,9 @@ describe("Partial Powertools Integration Tests", () => {
 
 		it("disabling logger does not affect metrics detection", () => {
 			envContext.set({
-				CACHE_DATA_POWERTOOLS_LOGGER: "false"
+				CACHE_DATA_POWERTOOLS_TRACER: "true",
+				CACHE_DATA_POWERTOOLS_LOGGER: "false",
+				CACHE_DATA_POWERTOOLS_METRICS: "true"
 			});
 			initPowertools();
 			const state = getState();
@@ -244,6 +251,8 @@ describe("Partial Powertools Integration Tests", () => {
 
 		it("disabling metrics does not affect tracer detection", () => {
 			envContext.set({
+				CACHE_DATA_POWERTOOLS_TRACER: "true",
+				CACHE_DATA_POWERTOOLS_LOGGER: "true",
 				CACHE_DATA_POWERTOOLS_METRICS: "false"
 			});
 			initPowertools();
@@ -257,7 +266,9 @@ describe("Partial Powertools Integration Tests", () => {
 		it("each disabled capability returns null accessor while enabled ones return instances", () => {
 			// Disable only logger
 			envContext.set({
-				CACHE_DATA_POWERTOOLS_LOGGER: "false"
+				CACHE_DATA_POWERTOOLS_TRACER: "true",
+				CACHE_DATA_POWERTOOLS_LOGGER: "false",
+				CACHE_DATA_POWERTOOLS_METRICS: "true"
 			});
 			initPowertools();
 

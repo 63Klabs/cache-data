@@ -36,7 +36,7 @@ const textGenericResponse = require('./generic.response.text');
 const { printMsg, sanitize, obfuscate, hashThisData, safeClone} = require('./utils');
 const { CachedParameterSecrets, CachedParameterSecret, CachedSsmParameter, CachedSecret } = require('./CachedParametersSecrets.classes')
 const { Connections, Connection, ConnectionRequest, ConnectionAuthentication } = require('./Connections.classes')
-const { flushMetrics } = require('./PowertoolsInit')
+const { flushMetrics, getState, initPowertools } = require("./PowertoolsInit");
 const ParameterStoreLoader = require('../utils/ParameterStoreLoader.class.js');
 
 // >! Tracks which deprecated method names have already emitted a notice so the
@@ -637,5 +637,11 @@ module.exports = {
 	obfuscate,
 	hashThisData,
 	safeClone,
-	flushMetrics
+	flushMetrics,
+	// Frozen: only getState. initPowertools, TestHarness and the other getters stay private
+	PowertoolsInit: Object.freeze({ getState })
 };
+
+// Start the Powertools integration once, after every require and after the exports are set.
+// Not opted in: returns at once with no require(), no output and no state change. Never throws.
+initPowertools();

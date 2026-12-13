@@ -133,7 +133,8 @@ const EXPORT_KINDS_BEFORE_CHANGE = Object.freeze({
 		obfuscate: "function",
 		hashThisData: "function",
 		safeClone: "function",
-		flushMetrics: "function"
+		flushMetrics: "function",
+		PowertoolsInit: "object"
 	},
 	"src/lib/dao-cache.js": {
 		Cache: "class",

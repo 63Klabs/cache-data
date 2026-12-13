@@ -732,6 +732,45 @@ class DebugAndLog {
 		DebugAndLog.writeLog(DebugAndLog.ERROR, message, obj);
 	};
 
+	/**
+	 * Add the Lambda context to the Powertools Logger, so that its log entries for the
+	 * current invocation include the request ID, function name, function ARN, memory size,
+	 * function version and cold-start flag.
+	 *
+	 * Does nothing unless the Powertools Logger integration is active, which needs the
+	 * function to opt in with CACHE_DATA_POWERTOOLS or CACHE_DATA_POWERTOOLS_LOGGER.
+	 * Does nothing when context is null, undefined or not an object. Never throws.
+	 *
+	 * `new ClientRequest(event, context)` calls this method. A handler that does not
+	 * construct a ClientRequest should call it once at the start of each invocation,
+	 * because the Powertools Logger keeps the last context it was given.
+	 *
+	 * @param {Object} context - Lambda context object passed to the handler
+	 * @returns {void}
+	 * @example
+	 * const { tools } = require("@63klabs/cache-data");
+	 *
+	 * exports.handler = async (event, context) => {
+	 * 	// Refresh the context first, so every log entry carries this invocation's request ID
+	 * 	tools.DebugAndLog.addLambdaContext(context);
+	 * 	await tools.DebugAndLog.info("Processing scheduled job");
+	 * 	return { statusCode: 200 };
+	 * };
+	 */
+	static addLambdaContext(context) {
+		try {
+			if (context === null || typeof context !== "object") {
+				return;
+			}
+			const bridge = _getLoggerBridge();
+			if (bridge && bridge.isActive) {
+				bridge.addContext(context);
+			}
+		} catch {
+			// >! Context enrichment is best effort. Do not log the error: its message can quote the context
+		}
+	};
+
 };
 
 DebugAndLog.getLogLevel();

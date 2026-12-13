@@ -1,11 +1,17 @@
 /**
- * PowertoolsInit - Auto-detection, environment variable parsing, and initialization
+ * PowertoolsInit - Opt-in check, environment variable parsing, and initialization
  * orchestration for AWS Lambda Powertools integration.
  * 
- * This module detects installed Powertools packages at module load time and configures
- * tracing, logging, and metrics capabilities based on environment variables and package
- * availability. It follows the same guarded initialization pattern as the existing
- * X-Ray integration in AWS.classes.js.
+ * The Tools index (src/lib/tools/index.js) calls initPowertools() once at module load.
+ * The integration starts only when CACHE_DATA_POWERTOOLS or a capability flag
+ * (CACHE_DATA_POWERTOOLS_TRACER, CACHE_DATA_POWERTOOLS_LOGGER,
+ * CACHE_DATA_POWERTOOLS_METRICS) is truthy and CACHE_DATA_POWERTOOLS is not false.
+ * Otherwise the call returns at once with no require() and no output.
+ * 
+ * When the integration starts, this module detects the installed Powertools packages and
+ * configures tracing, logging, and metrics capabilities based on environment variables
+ * and package availability. It follows the same guarded initialization pattern as the
+ * existing X-Ray integration in AWS.classes.js.
  * 
  * Environment Variables:
  * - CACHE_DATA_POWERTOOLS: Master switch for all Powertools features
@@ -88,29 +94,62 @@ function parseEnvFlag(value) {
  * Determine if a specific capability is enabled based on environment variable flags
  * and package importability.
  * 
- * Logic:
- * - If globalFlag is false, capability is always disabled (master switch off)
- * - If individualFlag is false, capability is disabled regardless of importability
- * - Otherwise, capability is enabled if and only if the package is importable
+ * A capability is enabled only when all of these hold:
+ * - its package is importable
+ * - globalFlag is not false
+ * - individualFlag is not false
+ * - globalFlag or individualFlag is true
+ * 
+ * Unset (null) never enables a capability on its own.
  * 
  * @param {boolean|null} globalFlag - Parsed value of CACHE_DATA_POWERTOOLS
- * @param {boolean|null} individualFlag - Parsed value of individual capability env var
- * @param {boolean} isImportable - Whether the package was successfully imported
+ * @param {boolean|null} individualFlag - Parsed value of the capability's own variable
+ * @param {boolean} isImportable - Whether the capability's package was successfully imported
  * @returns {boolean} Whether the capability should be enabled
+ * @private
  * @example
- * isCapabilityEnabled(null, null, true)   // true (package available, no overrides)
- * isCapabilityEnabled(false, null, true)  // false (global disabled)
- * isCapabilityEnabled(null, false, true)  // false (individual disabled)
- * isCapabilityEnabled(null, null, false)  // false (package not available)
+ * isCapabilityEnabled(true, null, true)   // true (master switch on)
+ * isCapabilityEnabled(null, true, true)   // true (capability switch on)
+ * isCapabilityEnabled(null, null, true)   // false (nothing opts in)
+ * isCapabilityEnabled(true, false, true)  // false (capability switched off)
+ * isCapabilityEnabled(false, true, true)  // false (master switch off)
+ * isCapabilityEnabled(true, true, false)  // false (package not available)
  */
 function isCapabilityEnabled(globalFlag, individualFlag, isImportable) {
+	if (globalFlag === false || individualFlag === false) {
+		return false;
+	}
+	if (globalFlag !== true && individualFlag !== true) {
+		return false;
+	}
+	return isImportable === true;
+}
+
+/**
+ * Determine whether the function opted in to the Powertools integration.
+ * 
+ * Opted in means at least one Powertools flag is truthy and the master flag
+ * (CACHE_DATA_POWERTOOLS) is not false. Every other combination is not opted in,
+ * and initPowertools() then takes the early return.
+ * 
+ * @param {boolean|null} globalFlag - Parsed value of CACHE_DATA_POWERTOOLS
+ * @param {boolean|null} tracerFlag - Parsed value of CACHE_DATA_POWERTOOLS_TRACER
+ * @param {boolean|null} loggerFlag - Parsed value of CACHE_DATA_POWERTOOLS_LOGGER
+ * @param {boolean|null} metricsFlag - Parsed value of CACHE_DATA_POWERTOOLS_METRICS
+ * @returns {boolean} True when the function is opted in
+ * @private
+ * @example
+ * isOptedIn(true, null, null, null)    // true
+ * isOptedIn(null, null, true, null)    // true
+ * isOptedIn(null, null, null, null)    // false (nothing set)
+ * isOptedIn(false, true, true, true)   // false (master switch off)
+ * isOptedIn(null, false, false, false) // false (no flag is truthy)
+ */
+function isOptedIn(globalFlag, tracerFlag, loggerFlag, metricsFlag) {
 	if (globalFlag === false) {
 		return false;
 	}
-	if (individualFlag === false) {
-		return false;
-	}
-	return isImportable;
+	return globalFlag === true || tracerFlag === true || loggerFlag === true || metricsFlag === true;
 }
 
 /* =============================================================================
@@ -181,6 +220,8 @@ function isTruthyEnvValue(value) {
  * 
  * Stores the selected provider in powertoolsState.tracer.instance.
  * 
+ * Called only on the Opted-in path of initPowertools().
+ * 
  * @private
  */
 function initTracer() {
@@ -194,7 +235,6 @@ function initTracer() {
 
 			if (provider.instance !== null) {
 				powertoolsState.tracer.instance = provider;
-				console.warn("[PowertoolsInit] Tracer provider selected: powertools-tracer");
 				return;
 			}
 
@@ -203,11 +243,9 @@ function initTracer() {
 
 			if (xrayOn) {
 				powertoolsState.tracer.instance = new RawXRayProvider();
-				console.warn("[PowertoolsInit] Tracer provider selected: raw-xray (fallback)");
 			} else {
 				powertoolsState.tracer.instance = new NoOpTracingProvider();
 				powertoolsState.tracer.enabled = false;
-				console.warn("[PowertoolsInit] Tracer provider selected: none (fallback)");
 			}
 			return;
 		}
@@ -215,10 +253,8 @@ function initTracer() {
 		// Tracer not enabled via Powertools - check X-Ray env vars
 		if (xrayOn) {
 			powertoolsState.tracer.instance = new RawXRayProvider();
-			console.warn("[PowertoolsInit] Tracer provider selected: raw-xray");
 		} else {
 			powertoolsState.tracer.instance = new NoOpTracingProvider();
-			console.warn("[PowertoolsInit] Tracer provider selected: none");
 		}
 	} catch (error) {
 		console.warn(`[WARN] PowertoolsInit.initTracer failed: ${error?.message || "Unknown error"}`);
@@ -245,7 +281,6 @@ function initLogger() {
 		const serviceName = process.env.POWERTOOLS_SERVICE_NAME || "@63klabs/cache-data";
 		const bridge = new LoggerBridge(serviceName);
 		powertoolsState.logger.instance = bridge;
-		console.warn("[PowertoolsInit] Logger initialized with service name: " + serviceName);
 	} catch (error) {
 		console.warn(`[WARN] PowertoolsInit.initLogger failed: ${error?.message || "Unknown error"}`);
 		powertoolsState.logger.enabled = false;
@@ -303,11 +338,28 @@ function initMetrics() {
 
 		const helper = new MetricsHelper(namespace, serviceName);
 		powertoolsState.metrics.instance = helper;
-		console.warn("[PowertoolsInit] Metrics initialized with namespace: " + namespace);
 	} catch (error) {
 		console.warn(`[WARN] PowertoolsInit.initMetrics failed: ${error?.message || "Unknown error"}`);
 		powertoolsState.metrics.enabled = false;
 	}
+}
+
+/**
+ * Write the one start-up line of the Opted-in path with console.info.
+ * Format: [PowertoolsInit] tracer=<provider name> logger=<on|off> metrics=<on|off>
+ * 
+ * Uses console, not DebugAndLog, so this module adds no import of DebugAndLog.
+ * 
+ * @returns {void}
+ * @private
+ * @example
+ * writeSummaryLine();
+ * // [PowertoolsInit] tracer=powertools-tracer logger=on metrics=off
+ */
+function writeSummaryLine() {
+	const state = getState();
+	const providerName = powertoolsState.tracer.instance?.name || "none";
+	console.info(`[PowertoolsInit] tracer=${providerName} logger=${state.logger ? "on" : "off"} metrics=${state.metrics ? "on" : "off"}`);
 }
 
 /* =============================================================================
@@ -315,37 +367,67 @@ function initMetrics() {
  * -------------------------------------------------------------------------- */
 
 /**
- * Initialize Powertools integration. Runs at most once due to initialization guard.
- * Called from tools/index.js at module load time.
+ * Initialize Powertools integration. Called once from tools/index.js at module load time.
  * 
- * Performs the following steps:
- * 1. Reads CACHE_DATA_POWERTOOLS* environment variables
- * 2. Attempts to import each Powertools package independently
- * 3. Determines enabled state for each capability
- * 4. Initializes enabled capabilities (tracer, logger, metrics)
+ * Run-once guard: the first call sets the guard before any work, on both paths below.
+ * Every later call returns the current state at once, reads no environment variable
+ * and writes no output.
  * 
- * This function never throws. All errors are caught and logged as warnings.
+ * Reads the four CACHE_DATA_POWERTOOLS* environment variables once, then takes one of
+ * two paths:
+ * 
+ * Early return (not opted in): CACHE_DATA_POWERTOOLS is false, or no Powertools flag
+ * is truthy. The function calls no require(), selects no Tracer provider, creates no
+ * Logger bridge or Metrics helper and writes no output. All three capabilities stay
+ * false.
+ * 
+ * Opted-in path: CACHE_DATA_POWERTOOLS or a capability flag is truthy and
+ * CACHE_DATA_POWERTOOLS is not false.
+ * 1. Attempts to import each Powertools package independently
+ * 2. Determines enabled state for each capability
+ * 3. Selects exactly one Tracer provider
+ * 4. Initializes the Logger and Metrics when enabled
+ * 5. Writes one Summary line with console.info:
+ *    [PowertoolsInit] tracer=<provider name> logger=<on|off> metrics=<on|off>
+ * 
+ * Warnings for failures (invalid metrics namespace, a failed capability initialization)
+ * are kept on the Opted-in path.
+ * 
+ * This function never throws. All errors are caught and logged as warnings, and the
+ * current state is returned.
  * 
  * @returns {{tracer: boolean, logger: boolean, metrics: boolean}} Current enabled state
  * @example
+ * // CACHE_DATA_POWERTOOLS=true and the devDependency Powertools packages are installed
  * const state = initPowertools();
- * // state.tracer === true if @aws-lambda-powertools/tracer is installed and enabled
- * // state.logger === true if @aws-lambda-powertools/logger is installed and enabled
- * // state.metrics === true if @aws-lambda-powertools/metrics is installed and enabled
+ * // state is { tracer: true, logger: true, metrics: true }
+ * // Console: [PowertoolsInit] tracer=powertools-tracer logger=on metrics=on
+ * 
+ * @example
+ * // No CACHE_DATA_POWERTOOLS* variable is set (Early return, no output)
+ * const state = initPowertools();
+ * // state is { tracer: false, logger: false, metrics: false }
  */
 function initPowertools() {
 	if (powertoolsInitialized) {
 		return getState();
 	}
+	// Set before any work, so a later call on either path returns at once and reads nothing
+	powertoolsInitialized = true;
 
 	try {
-		// Read environment variable flags
+		// Read environment variable flags once
 		const globalFlag = parseEnvFlag(process.env.CACHE_DATA_POWERTOOLS);
 		const tracerFlag = parseEnvFlag(process.env.CACHE_DATA_POWERTOOLS_TRACER);
 		const loggerFlag = parseEnvFlag(process.env.CACHE_DATA_POWERTOOLS_LOGGER);
 		const metricsFlag = parseEnvFlag(process.env.CACHE_DATA_POWERTOOLS_METRICS);
 
-		// Attempt imports independently - each detection is isolated
+		// Early return: no require(), no Tracer provider, no Logger bridge, no Metrics helper, no output
+		if (!isOptedIn(globalFlag, tracerFlag, loggerFlag, metricsFlag)) {
+			return getState();
+		}
+
+		// Opted-in path. Attempt imports independently - each detection is isolated
 		powertoolsState.tracer.available = tryImport("@aws-lambda-powertools/tracer");
 		powertoolsState.logger.available = tryImport("@aws-lambda-powertools/logger");
 		powertoolsState.metrics.available = tryImport("@aws-lambda-powertools/metrics");
@@ -361,7 +443,7 @@ function initPowertools() {
 			globalFlag, metricsFlag, powertoolsState.metrics.available
 		);
 
-		// Initialize tracer (always runs - handles Powertools, X-Ray, or NoOp selection)
+		// Exactly one Tracer provider on the Opted-in path, whichever capabilities are enabled
 		initTracer();
 
 		// Initialize other enabled capabilities
@@ -371,12 +453,13 @@ function initPowertools() {
 		if (powertoolsState.metrics.enabled) {
 			initMetrics();
 		}
+
+		writeSummaryLine();
 	} catch (error) {
 		// Never throw from initialization - log warning and continue
 		console.warn(`[WARN] PowertoolsInit.initPowertools failed: ${error?.message || "Unknown error"}`);
 	}
 
-	powertoolsInitialized = true;
 	return getState();
 }
 
@@ -464,17 +547,19 @@ class TestHarness {
 	 * Get access to internal functions for testing purposes.
 	 * WARNING: This method is for testing only and should never be used in production.
 	 * 
-	 * @returns {{parseEnvFlag: Function, isCapabilityEnabled: Function, tryImport: Function, powertoolsState: Object, resetForTesting: Function}} Object containing internal functions
+	 * @returns {{parseEnvFlag: Function, isCapabilityEnabled: Function, isOptedIn: Function, tryImport: Function, isValidNamespace: Function, powertoolsState: Object, resetForTesting: Function}} Object containing internal functions
 	 * @private
 	 * @example
 	 * // In tests only - DO NOT use in production
-	 * const { parseEnvFlag, isCapabilityEnabled } = TestHarness.getInternals();
+	 * const { parseEnvFlag, isCapabilityEnabled, isOptedIn } = TestHarness.getInternals();
 	 * expect(parseEnvFlag("false")).toBe(false);
+	 * expect(isOptedIn(true, null, null, null)).toBe(true);
 	 */
 	static getInternals() {
 		return {
 			parseEnvFlag,
 			isCapabilityEnabled,
+			isOptedIn,
 			tryImport,
 			isValidNamespace,
 			powertoolsState,

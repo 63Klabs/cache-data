@@ -276,6 +276,8 @@ describe("MetricsHelper", () => {
 		it("should call publishStoredMetrics()", () => {
 			const helper = new MetricsHelper("TestNamespace", "test-service");
 			const metrics = helper.instance;
+			// flush() publishes only when the store holds a metric
+			helper.instance.addMetric("CacheHit", "Count", 1);
 
 			const publishSpy = jest.spyOn(metrics, "publishStoredMetrics").mockImplementation(() => {});
 
@@ -287,6 +289,8 @@ describe("MetricsHelper", () => {
 		it("should handle errors gracefully (never throws)", () => {
 			const helper = new MetricsHelper("TestNamespace", "test-service");
 			const metrics = helper.instance;
+			// flush() publishes only when the store holds a metric
+			helper.instance.addMetric("CacheHit", "Count", 1);
 
 			jest.spyOn(metrics, "publishStoredMetrics").mockImplementation(() => {
 				throw new Error("Flush exploded");
@@ -295,6 +299,66 @@ describe("MetricsHelper", () => {
 
 			expect(() => helper.flush()).not.toThrow();
 			expect(warnSpy).toHaveBeenCalled();
+		});
+
+		it("should call publishStoredMetrics() once when the store holds one metric", () => {
+			const helper = new MetricsHelper("TestNamespace", "test-service");
+			const metrics = helper.instance;
+			metrics.addMetric("CacheHit", "Count", 1);
+
+			const publishSpy = jest.spyOn(metrics, "publishStoredMetrics").mockImplementation(() => {});
+			const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+
+			helper.flush();
+
+			expect(publishSpy).toHaveBeenCalledTimes(1);
+			expect(warnSpy).not.toHaveBeenCalled();
+		});
+
+		it("should not call publishStoredMetrics() when the store is empty", () => {
+			const helper = new MetricsHelper("TestNamespace", "test-service");
+			const metrics = helper.instance;
+
+			const publishSpy = jest.spyOn(metrics, "publishStoredMetrics").mockImplementation(() => {});
+			const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+
+			expect(() => helper.flush()).not.toThrow();
+
+			expect(publishSpy).not.toHaveBeenCalled();
+			expect(warnSpy).not.toHaveBeenCalled();
+		});
+
+		it("should warn once and not publish when hasStoredMetrics() throws", () => {
+			const helper = new MetricsHelper("TestNamespace", "test-service");
+			const metrics = helper.instance;
+
+			jest.spyOn(metrics, "hasStoredMetrics").mockImplementation(() => {
+				throw new Error("Check exploded");
+			});
+			const publishSpy = jest.spyOn(metrics, "publishStoredMetrics").mockImplementation(() => {});
+			const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+
+			expect(() => helper.flush()).not.toThrow();
+
+			expect(warnSpy).toHaveBeenCalledTimes(1);
+			expect(String(warnSpy.mock.calls[0][0])).toContain("MetricsHelper.flush failed");
+			expect(publishSpy).not.toHaveBeenCalled();
+		});
+
+		it("should warn once when hasStoredMetrics() returns true and publishStoredMetrics() throws", () => {
+			const helper = new MetricsHelper("TestNamespace", "test-service");
+			const metrics = helper.instance;
+
+			jest.spyOn(metrics, "hasStoredMetrics").mockReturnValue(true);
+			jest.spyOn(metrics, "publishStoredMetrics").mockImplementation(() => {
+				throw new Error("Flush exploded");
+			});
+			const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+
+			expect(() => helper.flush()).not.toThrow();
+
+			expect(warnSpy).toHaveBeenCalledTimes(1);
+			expect(String(warnSpy.mock.calls[0][0])).toContain("MetricsHelper.flush failed");
 		});
 	});
 

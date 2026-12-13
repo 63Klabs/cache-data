@@ -3,11 +3,13 @@
  * 
  * Tests the tracer provider selection logic which determines which TracingProvider
  * is selected based on the combination of:
+ * - optedIn: Whether the function opted in (CACHE_DATA_POWERTOOLS=true) and the
+ *   master flag is not false. Without opt-in no provider is selected (null).
  * - xrayEnvOn: Whether CacheData_AWSXRayOn or CACHE_DATA_AWS_X_RAY_ON is truthy
  * - tracerImportable: Whether @aws-lambda-powertools/tracer can be imported
- * - tracerDisabledByEnv: Whether tracer is disabled via env vars
+ * - tracerDisabledByEnv: Whether tracer is disabled via CACHE_DATA_POWERTOOLS_TRACER=false
  * 
- * Precedence rules:
+ * Precedence rules (when opted in):
  * 1. PowertoolsTracerProvider when tracerImportable AND NOT tracerDisabledByEnv
  * 2. RawXRayProvider when NOT tracerImportable (or disabled) AND xrayEnvOn
  * 3. NoOpTracingProvider otherwise
@@ -15,6 +17,9 @@
  * Since Powertools packages ARE installed as devDependencies, "tracerImportable"
  * is always true in the test environment. To simulate "not importable", we use
  * CACHE_DATA_POWERTOOLS_TRACER=false (which disables it).
+ * 
+ * Properties that select a provider set CACHE_DATA_POWERTOOLS=true, because an
+ * unset master flag no longer opts in.
  * 
  * **Validates: Requirements 4.1, 4.2, 4.3, 4.4, 4.5**
  * 
@@ -45,31 +50,32 @@ describe("Property 4: Tracer Provider Selection Precedence", () => {
 		envContext.teardown();
 	});
 
-	describe("Exactly one provider is selected per initialization", () => {
+	describe("Exactly one provider is selected per initialization when opted in", () => {
 
 		/**
 		 * **Validates: Requirements 4.1, 4.2, 4.3, 4.4, 4.5**
 		 * 
 		 * For any combination of environment variable settings that control tracer
-		 * selection, exactly one TracingProvider SHALL be selected and its name SHALL
-		 * be one of "powertools-tracer", "raw-xray", or "none".
+		 * selection, exactly one TracingProvider SHALL be selected when the function
+		 * opted in, and its name SHALL be one of "powertools-tracer", "raw-xray", or
+		 * "none". When the function did not opt in, no provider is selected (null).
 		 */
-		it("Property: exactly one provider is selected for any env var combination", () => {
+		it("Property: exactly one provider is selected when opted in, null otherwise", () => {
 			fc.assert(
 				fc.property(
+					fc.boolean(), // optedIn (via CACHE_DATA_POWERTOOLS=true)
 					fc.boolean(), // tracerDisabled (via CACHE_DATA_POWERTOOLS_TRACER=false)
-					fc.boolean(), // globalDisabled (via CACHE_DATA_POWERTOOLS=false)
 					fc.boolean(), // xrayOn (via CacheData_AWSXRayOn=true)
 					fc.boolean(), // xrayOnAlt (via CACHE_DATA_AWS_X_RAY_ON=true)
-					(tracerDisabled, globalDisabled, xrayOn, xrayOnAlt) => {
+					(optedIn, tracerDisabled, xrayOn, xrayOnAlt) => {
 						resetForTesting();
 						envContext.clear();
 
+						if (optedIn) {
+							process.env.CACHE_DATA_POWERTOOLS = "true";
+						}
 						if (tracerDisabled) {
 							process.env.CACHE_DATA_POWERTOOLS_TRACER = "false";
-						}
-						if (globalDisabled) {
-							process.env.CACHE_DATA_POWERTOOLS = "false";
 						}
 						if (xrayOn) {
 							process.env.CacheData_AWSXRayOn = "true";
@@ -81,12 +87,17 @@ describe("Property 4: Tracer Provider Selection Precedence", () => {
 						initPowertools();
 						const provider = getActiveTracingProvider();
 
-						// Exactly one provider must be selected (not null)
-						expect(provider).not.toBeNull();
+						if (optedIn) {
+							// Exactly one provider must be selected (not null)
+							expect(provider).not.toBeNull();
 
-						// Provider name must be one of the three valid values
-						const validNames = ["powertools-tracer", "raw-xray", "none"];
-						expect(validNames).toContain(provider.name);
+							// Provider name must be one of the three valid values
+							const validNames = ["powertools-tracer", "raw-xray", "none"];
+							expect(validNames).toContain(provider.name);
+						} else {
+							// No flag is truthy: Early return, no provider
+							expect(provider).toBeNull();
+						}
 					}
 				),
 				{ numRuns: 100 }
@@ -99,9 +110,9 @@ describe("Property 4: Tracer Provider Selection Precedence", () => {
 		/**
 		 * **Validates: Requirements 4.1, 4.2**
 		 * 
-		 * When @aws-lambda-powertools/tracer is importable (always true in test env)
-		 * and NOT disabled via environment variables, the PowertoolsTracerProvider
-		 * SHALL be selected regardless of X-Ray env var state.
+		 * When the function opted in, @aws-lambda-powertools/tracer is importable
+		 * (always true in test env) and NOT disabled via environment variables, the
+		 * PowertoolsTracerProvider SHALL be selected regardless of X-Ray env var state.
 		 */
 		it("Property: PowertoolsTracerProvider selected when tracer not disabled", () => {
 			fc.assert(
@@ -112,7 +123,8 @@ describe("Property 4: Tracer Provider Selection Precedence", () => {
 						resetForTesting();
 						envContext.clear();
 
-						// Tracer is NOT disabled (default state)
+						// Opted in; tracer is NOT disabled
+						process.env.CACHE_DATA_POWERTOOLS = "true";
 						// X-Ray env vars can be anything - Powertools takes precedence
 						if (xrayOn) {
 							process.env.CacheData_AWSXRayOn = "true";
@@ -138,26 +150,24 @@ describe("Property 4: Tracer Provider Selection Precedence", () => {
 		/**
 		 * **Validates: Requirements 4.3**
 		 * 
-		 * When tracer is disabled (simulating not importable) AND X-Ray env var is on,
-		 * the RawXRayProvider SHALL be selected.
+		 * When opted in, tracer is disabled (simulating not importable) AND X-Ray env
+		 * var is on, the RawXRayProvider SHALL be selected.
 		 */
 		it("Property: RawXRayProvider selected when tracer disabled and X-Ray on", () => {
 			fc.assert(
 				fc.property(
 					fc.constantFrom(
-						"CACHE_DATA_POWERTOOLS_TRACER",
-						"CACHE_DATA_POWERTOOLS"
-					), // which env var disables tracer
-					fc.constantFrom(
 						"CacheData_AWSXRayOn",
 						"CACHE_DATA_AWS_X_RAY_ON"
 					), // which X-Ray env var is set
-					(disableVar, xrayVar) => {
+					(xrayVar) => {
 						resetForTesting();
 						envContext.clear();
 
-						// Disable tracer via env var
-						process.env[disableVar] = "false";
+						// Opt in, then disable the tracer capability. CACHE_DATA_POWERTOOLS=false
+						// is not a way to disable only the tracer: it is not opted in at all
+						process.env.CACHE_DATA_POWERTOOLS = "true";
+						process.env.CACHE_DATA_POWERTOOLS_TRACER = "false";
 						// Enable X-Ray
 						process.env[xrayVar] = "true";
 
@@ -190,6 +200,7 @@ describe("Property 4: Tracer Provider Selection Precedence", () => {
 						resetForTesting();
 						envContext.clear();
 
+						process.env.CACHE_DATA_POWERTOOLS = "true";
 						process.env.CACHE_DATA_POWERTOOLS_TRACER = "false";
 						if (useXrayVar1) {
 							process.env.CacheData_AWSXRayOn = "true";
@@ -210,12 +221,12 @@ describe("Property 4: Tracer Provider Selection Precedence", () => {
 		});
 	});
 
-	describe("NoOpTracingProvider selected when all tracing disabled", () => {
+	describe("NoOpTracingProvider selected when opted in but all tracing disabled", () => {
 
 		/**
 		 * **Validates: Requirements 4.4**
 		 * 
-		 * When tracer is disabled AND X-Ray env vars are not set to true,
+		 * When opted in, tracer is disabled AND X-Ray env vars are not set to true,
 		 * the NoOpTracingProvider SHALL be selected.
 		 */
 		it("Property: NoOpTracingProvider selected when tracer disabled and X-Ray off", () => {
@@ -227,6 +238,7 @@ describe("Property 4: Tracer Provider Selection Precedence", () => {
 						resetForTesting();
 						envContext.clear();
 
+						process.env.CACHE_DATA_POWERTOOLS = "true";
 						process.env.CACHE_DATA_POWERTOOLS_TRACER = disableValue;
 
 						// X-Ray is off (unset or falsy)
@@ -244,14 +256,18 @@ describe("Property 4: Tracer Provider Selection Precedence", () => {
 				{ numRuns: 100 }
 			);
 		});
+	});
+
+	describe("No provider is selected when the master flag is false", () => {
 
 		/**
 		 * **Validates: Requirements 4.4**
 		 * 
-		 * When global flag disables all Powertools AND X-Ray is off,
-		 * NoOpTracingProvider SHALL be selected.
+		 * When the master flag disables Powertools, the function is not opted in,
+		 * the Early return is taken and no provider is selected, whatever the
+		 * X-Ray env var says.
 		 */
-		it("Property: NoOpTracingProvider selected when global=false and X-Ray off", () => {
+		it("Property: provider is null when global=false and X-Ray off", () => {
 			fc.assert(
 				fc.property(
 					fc.constantFrom("false", "0", "no"), // global disable value
@@ -270,12 +286,26 @@ describe("Property 4: Tracer Provider Selection Precedence", () => {
 						initPowertools();
 						const provider = getActiveTracingProvider();
 
-						expect(provider).not.toBeNull();
-						expect(provider.name).toBe("none");
+						expect(provider).toBeNull();
 					}
 				),
 				{ numRuns: 100 }
 			);
+		});
+
+		/**
+		 * **Validates: Requirements 4.4**
+		 * 
+		 * Example: CACHE_DATA_POWERTOOLS=false with X-Ray env on gives null. The
+		 * X-Ray env alone does not make the package select a RawXRayProvider.
+		 */
+		it("CACHE_DATA_POWERTOOLS=false with CacheData_AWSXRayOn=true gives null", () => {
+			process.env.CACHE_DATA_POWERTOOLS = "false";
+			process.env.CacheData_AWSXRayOn = "true";
+
+			initPowertools();
+
+			expect(getActiveTracingProvider()).toBeNull();
 		});
 	});
 
@@ -284,8 +314,8 @@ describe("Property 4: Tracer Provider Selection Precedence", () => {
 		/**
 		 * **Validates: Requirements 4.1, 4.2, 4.3, 4.4, 4.5**
 		 * 
-		 * For any combination of (tracerDisabledByEnv, xrayEnvOn), the system
-		 * SHALL select the provider according to strict precedence:
+		 * For any combination of (tracerDisabledByEnv, xrayEnvOn), when opted in the
+		 * system SHALL select the provider according to strict precedence:
 		 * 1. PowertoolsTracerProvider when tracer enabled (not disabled by env)
 		 * 2. RawXRayProvider when tracer disabled AND xrayEnvOn
 		 * 3. NoOpTracingProvider otherwise
@@ -299,6 +329,7 @@ describe("Property 4: Tracer Provider Selection Precedence", () => {
 						resetForTesting();
 						envContext.clear();
 
+						process.env.CACHE_DATA_POWERTOOLS = "true";
 						if (tracerDisabledByEnv) {
 							process.env.CACHE_DATA_POWERTOOLS_TRACER = "false";
 						}
@@ -331,11 +362,12 @@ describe("Property 4: Tracer Provider Selection Precedence", () => {
 		/**
 		 * **Validates: Requirements 4.1, 4.2, 4.3, 4.4, 4.5**
 		 * 
-		 * Extended precedence test using global disable flag as well.
-		 * When global=false, tracer is effectively disabled regardless of
-		 * individual tracer flag.
+		 * Extended precedence test using the master flag as well. When the master
+		 * flag is false, the function is not opted in and no provider is selected,
+		 * regardless of the individual tracer flag and X-Ray env. Otherwise the
+		 * strict precedence applies.
 		 */
-		it("Property: global disable overrides tracer availability in precedence", () => {
+		it("Property: master flag false overrides everything: no provider", () => {
 			fc.assert(
 				fc.property(
 					fc.boolean(), // globalDisabled
@@ -345,9 +377,8 @@ describe("Property 4: Tracer Provider Selection Precedence", () => {
 						resetForTesting();
 						envContext.clear();
 
-						if (globalDisabled) {
-							process.env.CACHE_DATA_POWERTOOLS = "false";
-						}
+						// Master flag is either true (opt in) or false (disabled)
+						process.env.CACHE_DATA_POWERTOOLS = globalDisabled ? "false" : "true";
 						if (tracerDisabledByIndividualFlag) {
 							process.env.CACHE_DATA_POWERTOOLS_TRACER = "false";
 						}
@@ -358,12 +389,15 @@ describe("Property 4: Tracer Provider Selection Precedence", () => {
 						initPowertools();
 						const provider = getActiveTracingProvider();
 
+						if (globalDisabled) {
+							// Not opted in: Early return, no provider
+							expect(provider).toBeNull();
+							return;
+						}
+
 						expect(provider).not.toBeNull();
 
-						// Determine effective tracer disabled state
-						const tracerEffectivelyDisabled = globalDisabled || tracerDisabledByIndividualFlag;
-
-						if (!tracerEffectivelyDisabled) {
+						if (!tracerDisabledByIndividualFlag) {
 							// Rule 1: Powertools tracer importable and not disabled
 							expect(provider.name).toBe("powertools-tracer");
 						} else if (xrayEnvOn) {
@@ -398,7 +432,8 @@ describe("Property 4: Tracer Provider Selection Precedence", () => {
 						resetForTesting();
 						envContext.clear();
 
-						// Disable tracer so we fall through to X-Ray check
+						// Opt in, then disable tracer so we fall through to X-Ray check
+						process.env.CACHE_DATA_POWERTOOLS = "true";
 						process.env.CACHE_DATA_POWERTOOLS_TRACER = "false";
 						// Set one of the X-Ray env vars
 						process.env[xrayVarName] = xrayValue;
@@ -432,6 +467,7 @@ describe("Property 4: Tracer Provider Selection Precedence", () => {
 						resetForTesting();
 						envContext.clear();
 
+						process.env.CACHE_DATA_POWERTOOLS = "true";
 						process.env.CACHE_DATA_POWERTOOLS_TRACER = disableValue;
 						if (xrayOn) {
 							process.env.CacheData_AWSXRayOn = "true";
