@@ -151,6 +151,24 @@ describe('AWS.classes', () => {
 			expect(info).toHaveProperty('SDK_V2');
 			expect(info).toHaveProperty('SDK_V3');
 			expect(info).toHaveProperty('AWSXRayOn');
+			expect(info).toHaveProperty('AWSXRayLoaded');
+			expect(Object.keys(info)).toEqual([
+				'NODE_VER',
+				'NODE_VER_MAJOR',
+				'NODE_VER_MINOR',
+				'NODE_VER_PATCH',
+				'NODE_VER_MAJOR_MINOR',
+				'NODE_VER_ARRAY',
+				'SDK_VER',
+				'REGION',
+				'SDK_V2',
+				'SDK_V3',
+				'AWSXRayOn',
+				'AWSXRayLoaded'
+			]);
+			expect(typeof info.AWSXRayLoaded).toBe('boolean');
+			// Do not hard-code: the value depends on whether aws-xray-sdk-core is installed
+			expect(AWS.INFO.AWSXRayLoaded).toBe(AWS.XRay !== null);
 		});
 
 	});

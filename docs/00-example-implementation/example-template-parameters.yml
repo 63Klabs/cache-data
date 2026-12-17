@@ -103,7 +103,7 @@ Resources:
                     
           # Cache-Data settings (from: https://www.npmjs.com/package/@63klabs/cache-data)
           CACHE_DATA_TIME_ZONE_FOR_INTERVAL: !Ref CacheDataTimeZoneForInterval # Cache-Data may expire using an interval such as every four, six, twelve, ... hours on the hour starting at midnight. What timezone holds the midnight to calculate from?
-          CACHE_DATA_AWS_X_RAY_ON: !Ref CacheDataAWSXRayOn # Enable X-Ray tracing for Cache-Data
+          CACHE_DATA_AWS_X_RAY_ON: !Ref CacheDataAWSXRayOn # Enable X-Ray tracing for Cache-Data. Also install aws-xray-sdk-core in the function (see docs/lambda-optimization/README.md, "Enable X-Ray in cache-data")
           CACHE_DATA_DYNAMO_DB_TABLE: !If 
             - HasCacheDataDynamoDbTableName
             - !Ref CacheDataDynamoDbTableName

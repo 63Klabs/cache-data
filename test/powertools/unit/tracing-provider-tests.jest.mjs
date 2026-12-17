@@ -5,6 +5,9 @@
  * for correct behavior including subsegment lifecycle management.
  * 
  * Requirements: 3.1, 3.2, 3.3, 3.4, 3.5, 5.4, 5.5, 5.6, 5.7
+ *
+ * Spec 1-4-2-x-ray-tracing-turns-off-silently-when-aws-xray adds the
+ * RawXRayProvider.isAvailable tests (Requirements 11.6, 4.1 to 4.3).
  */
 
 import { describe, it, expect, jest, beforeEach, afterEach } from "@jest/globals";
@@ -111,6 +114,123 @@ describe("TracingProvider Implementations", () => {
 
 		it("addError(new Error('test'), undefined) should not throw", () => {
 			expect(() => provider.addError(new Error("test"), undefined)).not.toThrow();
+		});
+	});
+
+	/**
+	 * RawXRayProvider.isAvailable
+	 *
+	 * Purpose: Verify the read-only getter reports whether the provider holds
+	 * aws-xray-sdk-core, and that a failed require writes one X-Ray warning.
+	 *
+	 * Setup:
+	 * - The SDK is made unloadable in process with jest.doMock() and a factory that
+	 *   throws a MODULE_NOT_FOUND error (design F7)
+	 * - console.warn is spied on to count X-Ray warnings
+	 *
+	 * Teardown:
+	 * - The Warning helper's once-per-process state is reset
+	 * - jest.dontMock() restores the real SDK, mocks and spies are restored, env is restored
+	 *
+	 * Spec: 1-4-2-x-ray-tracing-turns-off-silently-when-aws-xray
+	 * Requirements: 11.6, 4.1, 4.2, 4.3
+	 */
+	describe("RawXRayProvider.isAvailable", () => {
+		const SDK_PACKAGE = "aws-xray-sdk-core";
+		const WARNING_PREFIX = "[WARN] X-Ray tracing is off.";
+		const MISSING_SDK_TEXT = "is not installed (MODULE_NOT_FOUND)";
+		let resetWarningState;
+		let warnSpy;
+		let originalXRayVariable;
+
+		/**
+		 * Make require("aws-xray-sdk-core") throw MODULE_NOT_FOUND for already-loaded CJS modules.
+		 */
+		const blockXRaySdk = () => {
+			jest.doMock(SDK_PACKAGE, () => {
+				const error = new Error(`Cannot find module '${SDK_PACKAGE}'`);
+				error.code = "MODULE_NOT_FOUND";
+				throw error;
+			});
+		};
+
+		/**
+		 * @returns {Array<string>} The X-Ray warning lines written through console.warn
+		 */
+		const xrayWarnings = () => warnSpy.mock.calls
+			.map((args) => String(args[0]))
+			.filter((line) => line.includes(WARNING_PREFIX));
+
+		beforeEach(async () => {
+			const { TestHarness } = await import("../../../src/lib/utils/XRayUnavailableWarning.js");
+			resetWarningState = TestHarness.getInternals().resetForTesting;
+			resetWarningState();
+			originalXRayVariable = process.env.CACHE_DATA_AWS_X_RAY_ON;
+			process.env.CACHE_DATA_AWS_X_RAY_ON = "true";
+			warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+		});
+
+		afterEach(() => {
+			resetWarningState();
+			jest.dontMock(SDK_PACKAGE);
+			jest.restoreAllMocks();
+			if (originalXRayVariable === undefined) {
+				delete process.env.CACHE_DATA_AWS_X_RAY_ON;
+			} else {
+				process.env.CACHE_DATA_AWS_X_RAY_ON = originalXRayVariable;
+			}
+		});
+
+		it("should be true when aws-xray-sdk-core is loadable", () => {
+			const provider = new RawXRayProvider();
+			expect(provider.isAvailable).toBe(true);
+			expect(xrayWarnings()).toHaveLength(0);
+		});
+
+		it("should be false, not throw and write exactly one Missing-SDK warning when the SDK is blocked", () => {
+			blockXRaySdk();
+
+			let provider;
+			expect(() => {
+				provider = new RawXRayProvider();
+			}).not.toThrow();
+
+			expect(provider.isAvailable).toBe(false);
+			const warnings = xrayWarnings();
+			expect(warnings).toHaveLength(1);
+			expect(warnings[0]).toContain(MISSING_SDK_TEXT);
+			expect(warnings[0]).toContain(SDK_PACKAGE);
+			expect(warnings[0]).not.toContain("Require stack");
+		});
+
+		it("should write no further warning for a second blocked construction", () => {
+			blockXRaySdk();
+
+			const first = new RawXRayProvider();
+			const second = new RawXRayProvider();
+
+			expect(first.isAvailable).toBe(false);
+			expect(second.isAvailable).toBe(false);
+			expect(xrayWarnings()).toHaveLength(1);
+		});
+
+		it("should be a getter without a setter on RawXRayProvider.prototype", () => {
+			const descriptor = Object.getOwnPropertyDescriptor(RawXRayProvider.prototype, "isAvailable");
+
+			expect(descriptor).toBeDefined();
+			expect(typeof descriptor.get).toBe("function");
+			expect(descriptor.set).toBeUndefined();
+		});
+
+		it("should stay true for a provider built with the SDK after the SDK is stubbed as missing", () => {
+			const provider = new RawXRayProvider();
+			expect(provider.isAvailable).toBe(true);
+
+			blockXRaySdk();
+
+			// The getter reads the private field only and does not require the SDK again
+			expect(provider.isAvailable).toBe(true);
+			expect(xrayWarnings()).toHaveLength(0);
 		});
 	});
 

@@ -1,7 +1,7 @@
 // This file is used to make API requests and handle responses
 
 const https = require('https');
-const {AWS, AWSXRay} = require('./AWS.classes.js');
+const {AWSXRay} = require('./AWS.classes.js');
 const DebugAndLog = require('./DebugAndLog.class.js');
 
 /**
@@ -134,7 +134,9 @@ const xRayProxyFunc = {
 	close: () => { DebugAndLog.debug(`Mocking XRay close`); }				
 };
 
-const xRayProxy = (AWSXRay !== null) ? AWS.XRay.getSegment() : { 
+/* Mock segment used when X-Ray is off. With X-Ray on, every request passes its own
+   subsegment, so no X-Ray call is made when this module loads. */
+const xRayProxy = { 
 	...xRayProxyFunc,
 	addNewSubsegment: (mockString) => { 
 		DebugAndLog.debug(`Mocking XRay subsegment: ${mockString}`);

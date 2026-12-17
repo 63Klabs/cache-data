@@ -251,7 +251,7 @@ export class AWS {
 		reason: string | null;
 	};
 
-	/** AWS X-Ray SDK (null if X-Ray is not enabled) */
+	/** AWS X-Ray SDK. null when X-Ray is not requested by CacheData_AWSXRayOn or CACHE_DATA_AWS_X_RAY_ON, or when aws-xray-sdk-core could not be loaded */
 	static readonly XRay: object | null;
 
 	/** Information about the current Node.js and AWS environment */
@@ -261,8 +261,9 @@ export class AWS {
 }
 
 /**
- * AWS X-Ray SDK object. Null if X-Ray is not enabled via environment variables.
- * Enable by setting CacheData_AWSXRayOn=true or CACHE_DATA_AWS_X_RAY_ON=true.
+ * AWS X-Ray SDK object. null when X-Ray is not requested, or when aws-xray-sdk-core could not be loaded.
+ * Request X-Ray by setting CacheData_AWSXRayOn=true or CACHE_DATA_AWS_X_RAY_ON=true, and install
+ * aws-xray-sdk-core in the function.
  */
 export declare const AWSXRay: object | null;
 

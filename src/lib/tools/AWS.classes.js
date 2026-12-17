@@ -1,3 +1,5 @@
+const { warnXRayUnavailable } = require("../utils/XRayUnavailableWarning.js");
+
 /**
  * Can a value be considered true?
  * "true", "1", 1, and true are all true
@@ -43,6 +45,7 @@ const initializeXRay = () => {
 			AWSXRay.captureHTTPsGlobal(require("https"), captureOptions);
 		} catch (error) {
 			AWSXRay = null;
+			warnXRayUnavailable(error);
 		}
 		xrayInitialized = true;
 	}
@@ -187,6 +190,9 @@ function captureHttp() {
  * @property {object|null} secrets.sdk { SecretsManagerClient, GetSecretValueCommand } or null when unavailable
  * @property {function} secrets.get function(params) Sends a GetSecretValueCommand using the secrets client
  * @property {object|null} XRay The AWS X-Ray SDK when X-Ray is enabled; otherwise null
+ * @property {object} INFO Information about the current Node.js and AWS environment
+ * @property {boolean} INFO.AWSXRayOn true when X-Ray was requested by an X-Ray variable
+ * @property {boolean} INFO.AWSXRayLoaded true when the X-Ray SDK loaded and tracing is active
  */
 class AWS {
 
@@ -319,7 +325,19 @@ class AWS {
 	static get SDK_V3() { return (this.SDK_VER === "V3"); }
 
 	/**
+	 * Information about the current Node.js and AWS environment.
+	 *
+	 * `AWSXRayOn` is `true` when X-Ray was requested by an X-Ray variable
+	 * (`CacheData_AWSXRayOn` or `CACHE_DATA_AWS_X_RAY_ON`). `AWSXRayLoaded` is `true` when
+	 * the X-Ray SDK loaded and tracing is active. `AWSXRayOn` can be `true` while
+	 * `AWSXRayLoaded` is `false`, for example when `aws-xray-sdk-core` is not installed.
+	 *
 	 * @returns {object} Information about the current Node.js and AWS environment
+	 * @example
+	 * const info = AWS.INFO;
+	 * if (info.AWSXRayOn && !info.AWSXRayLoaded) {
+	 *   console.warn("X-Ray was requested, but the X-Ray SDK is not loaded");
+	 * }
 	 */
 	static get INFO() { 
 		return ( {
@@ -333,7 +351,8 @@ class AWS {
 			REGION: this.REGION,
 			SDK_V2: this.SDK_V2,
 			SDK_V3: this.SDK_V3,
-			AWSXRayOn: USE_XRAY
+			AWSXRayOn: USE_XRAY,
+			AWSXRayLoaded: this.XRay !== null
 		});
 	}
 

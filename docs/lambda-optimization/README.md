@@ -370,19 +370,53 @@ X-Ray provides distributed tracing across your application resources, showing ho
 **Enable X-Ray in cache-data:**
 
 1. Enable tracing on your Lambda function and API Gateway
-2. Set the environment variable in your Lambda configuration:
+2. Install `aws-xray-sdk-core` in the function:
+   ```bash
+   npm install aws-xray-sdk-core
+   ```
+   The Lambda Node.js runtime does not include it, and cache-data does not install it.
+   - The SDK can also come from a Lambda layer (`/opt/nodejs/node_modules`) or from the Powertools for AWS Lambda layer, which includes it.
+   - [Lambda Managed Instances](https://docs.aws.amazon.com/xray/latest/devguide/xray-nodejs.html) need `aws-xray-sdk-core` 3.12.0 or later.
+   - The AWS X-Ray SDKs are in maintenance mode, and [#290](https://github.com/63Klabs/cache-data/issues/290) tracks an OpenTelemetry provider for cache-data.
+3. Set the environment variable in your Lambda configuration:
    ```yaml
    Environment:
      Variables:
        CACHE_DATA_AWS_X_RAY_ON: true
    ```
-3. Grant X-Ray permissions to your Lambda execution role
+4. Grant X-Ray permissions to your Lambda execution role
 
 When enabled, cache-data automatically instruments:
 - Endpoint requests to external APIs
 - S3 cache read/write operations
 - DynamoDB cache operations
 - AWS service calls (Parameter Store, Secrets Manager)
+
+**If the SDK is not installed:**
+
+When `CACHE_DATA_AWS_X_RAY_ON` (or `CacheData_AWSXRayOn`) is `true` but `aws-xray-sdk-core` cannot be loaded, cache-data keeps serving requests with tracing off. It writes one warning per cold start, so a function that is missing the SDK does not fail silently. For `CACHE_DATA_AWS_X_RAY_ON=true` the line reads:
+
+```text
+[WARN] X-Ray tracing is off. CACHE_DATA_AWS_X_RAY_ON requested it, but aws-xray-sdk-core is not installed (MODULE_NOT_FOUND). Run npm install aws-xray-sdk-core in the function.
+```
+
+If the SDK is installed but fails to start, the line instead reads `[WARN] X-Ray tracing is off. aws-xray-sdk-core could not be initialized:` followed by the first line of the error message. Either way, no S3, DynamoDB, Parameter Store, Secrets Manager or endpoint subsegments are recorded until the cause is fixed.
+
+To check from code whether tracing is active, read `tools.AWS.INFO`:
+
+```javascript
+const { tools } = require("@63klabs/cache-data");
+
+// AWSXRayOn: true when an X-Ray variable requests tracing
+// AWSXRayLoaded: true when the X-Ray SDK loaded and tracing is active
+const { AWSXRayOn, AWSXRayLoaded } = tools.AWS.INFO;
+
+if (AWSXRayOn && !AWSXRayLoaded) {
+	console.log("X-Ray was requested, but aws-xray-sdk-core is not loaded");
+}
+```
+
+`AWSXRayOn` means requested by an X-Ray variable. `AWSXRayLoaded` means the X-Ray SDK loaded and tracing is active.
 
 ### Lambda Insights
 
@@ -603,7 +637,7 @@ Below is an example CloudFormation template demonstrating key Lambda optimizatio
 2. **Architecture**: arm64 for better performance and cost
 3. **X-Ray tracing**: Enabled on API Gateway and Lambda
 4. **Lambda Insights**: Layer included for enhanced monitoring
-5. **Environment variables**: CACHE_DATA_AWS_X_RAY_ON enabled
+5. **Environment variables**: CACHE_DATA_AWS_X_RAY_ON enabled, and `aws-xray-sdk-core` installed in the function (see [AWS X-Ray Tracing](#aws-x-ray-tracing))
 6. **IAM permissions**: Grants for Lambda Insights and X-Ray
 
 ### Template Example
@@ -667,7 +701,7 @@ Resources:
         Variables:
           NODE_ENV: production
           LOG_LEVEL: !If [ IsProduction, "INFO", "DEBUG"]
-          CACHE_DATA_AWS_X_RAY_ON: true  # Enable X-Ray in cache-data
+          CACHE_DATA_AWS_X_RAY_ON: true  # Enable X-Ray in cache-data. Also install aws-xray-sdk-core in the function
           CACHE_BUCKET: !Ref CacheBucket
           CACHE_TABLE: !Ref CacheTable
       

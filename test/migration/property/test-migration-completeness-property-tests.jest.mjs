@@ -118,9 +118,10 @@ describe('Test Migration Phase 6 - Property-Based Tests', () => {
 	 */
 	it('Property 7: Source Code Immutability - Source files unchanged during migration', () => {
 		const sourceFiles = [
-			'src/lib/tools/ApiRequest.class.js',
 			'src/lib/dao-endpoint.js'
 			// src/lib/tools/AWS.classes.js removed by 1-4-0-convert-aws-to-lazy-accessors (Q14)
+			// src/lib/tools/ApiRequest.class.js removed by 1-4-2-x-ray-tracing-turns-off-silently-when-aws-xray
+			// (Requirement 9.6 changes it on purpose, and this check fails while that change is uncommitted)
 		];
 
 		fc.assert(

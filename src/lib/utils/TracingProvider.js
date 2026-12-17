@@ -17,6 +17,8 @@
  * @module src/lib/utils/TracingProvider
  */
 
+const { warnXRayUnavailable } = require("./XRayUnavailableWarning.js");
+
 /**
  * No-op tracing provider used when tracing is disabled.
  * All methods are safe no-ops that never throw.
@@ -78,14 +80,15 @@ class NoOpTracingProvider {
  * Mirrors the existing X-Ray behavior in AWS.classes.js.
  * 
  * All methods catch and swallow errors, logging a warning via console.warn.
- * If aws-xray-sdk-core is not installed, the constructor will not throw;
- * the provider will simply have a null internal reference and methods will
- * return gracefully.
+ * If aws-xray-sdk-core cannot be loaded, the constructor will not throw. It
+ * writes one X-Ray warning per process (see XRayUnavailableWarning.js), keeps a
+ * null internal reference, and `isAvailable` is `false`. initTracer() does not
+ * select a provider whose `isAvailable` is `false`.
  * 
  * @example
  * // Used internally when Powertools Tracer is not available but X-Ray is enabled
  * const provider = new RawXRayProvider();
- * if (provider.name === "raw-xray") {
+ * if (provider.isAvailable) {
  *   const client = provider.instrumentClient(dynamoClient);
  * }
  * 
@@ -100,8 +103,25 @@ class RawXRayProvider {
 		} catch (error) {
 			// aws-xray-sdk-core not available; provider won't be selected if import fails
 			this.#xray = null;
+			warnXRayUnavailable(error);
 		}
 	}
+
+	/**
+	 * Whether this provider holds aws-xray-sdk-core.
+	 * 
+	 * The value is fixed when the constructor runs. Reading it never requires the
+	 * SDK again. It is `false` when the constructor could not load the SDK, in
+	 * which case one X-Ray warning was written (at most one per process).
+	 * 
+	 * @returns {boolean} true when the X-Ray SDK was loaded by the constructor, false otherwise
+	 * @example
+	 * const provider = new RawXRayProvider();
+	 * if (!provider.isAvailable) {
+	 *   // aws-xray-sdk-core could not be loaded; one X-Ray warning was written
+	 * }
+	 */
+	get isAvailable() { return this.#xray !== null; }
 
 	/**
 	 * Provider identifier for diagnostics.

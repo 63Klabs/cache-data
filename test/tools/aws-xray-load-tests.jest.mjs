@@ -19,8 +19,17 @@
  * destructures AWSXRay from the same module.exports object, so
  * `classesExportsIdentical` covers the value it receives.
  *
+ * Warning output: the xray-exports scenario also returns the lines the package wrote
+ * to stdout and stderr while it loaded. When X-Ray is requested but aws-xray-sdk-core
+ * can't be loaded (Req 5.5), exactly one "X-Ray tracing is off" line is written. It
+ * names the package and the variable that requested X-Ray, and carries no require
+ * stack. When the SDK loads, or X-Ray is off, no such line is written.
+ *
  * Spec: .kiro/specs/1-4-0-convert-aws-to-lazy-accessors (tasks 3.2 and 4.3)
  * Validates: Requirements 1.3, 4.6, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 8.1
+ *
+ * Spec: .kiro/specs/1-4-2-x-ray-tracing-turns-off-silently-when-aws-xray (task 3.1, design.md "A")
+ * Validates: Requirements 11.1, 11.2
  *
  * Related tests:
  * - test/tools/aws-lazy-loading-tests.jest.mjs
@@ -28,7 +37,7 @@
  */
 
 import { describe, it, expect } from "@jest/globals";
-import { runChild } from "../helpers/aws-classes-child-runner.mjs";
+import { runChild, xrayWarningLines } from "../helpers/aws-classes-child-runner.mjs";
 
 /** Timeout for each child-process test; the child itself times out at 20 seconds. */
 const CHILD_TEST_TIMEOUT_MS = 60000;
@@ -68,6 +77,7 @@ describe("X-Ray at module load: exports (preservation)", () => {
 			expect(result.getterIdentical).toBe(true);
 			expect(result.classesExportsIdentical).toBe(true);
 			expect(result.classesExportNames).toEqual(EXPORT_NAMES);
+			expect(xrayWarningLines(result.lines)).toEqual([]);
 		}, CHILD_TEST_TIMEOUT_MS);
 	});
 
@@ -81,6 +91,7 @@ describe("X-Ray at module load: exports (preservation)", () => {
 		expect(result.getterIdentical).toBe(true);
 		expect(result.classesExportsIdentical).toBe(true);
 		expect(result.classesExportNames).toEqual(EXPORT_NAMES);
+		expect(xrayWarningLines(result.lines)).toEqual([]);
 	}, CHILD_TEST_TIMEOUT_MS);
 
 	it("loads without throwing and exports null when aws-xray-sdk-core can't be loaded (Req 5.5)", () => {
@@ -93,6 +104,14 @@ describe("X-Ray at module load: exports (preservation)", () => {
 		expect(result.getterIdentical).toBe(true);
 		expect(result.classesExportsIdentical).toBe(true);
 		expect(result.classesExportNames).toEqual(EXPORT_NAMES);
+
+		// One warning line names the package and the variable that requested X-Ray, with no require stack
+		const warnings = xrayWarningLines(result.lines);
+		expect(warnings).toHaveLength(1);
+		expect(warnings[0]).toContain("aws-xray-sdk-core");
+		expect(warnings[0]).toContain("CACHE_DATA_AWS_X_RAY_ON");
+		expect(warnings[0]).not.toContain("CacheData_AWSXRayOn");
+		expect(result.lines.some((line) => String(line).includes("Require stack"))).toBe(false);
 	}, CHILD_TEST_TIMEOUT_MS);
 });
 

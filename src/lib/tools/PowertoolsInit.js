@@ -209,14 +209,46 @@ function isTruthyEnvValue(value) {
 }
 
 /**
+ * Create a RawXRayProvider when X-Ray env is on and aws-xray-sdk-core loads.
+ * 
+ * When X-Ray env is off, no RawXRayProvider is built, so no require() and no
+ * X-Ray warning happen. When X-Ray env is on and aws-xray-sdk-core cannot be loaded,
+ * the RawXRayProvider constructor writes the one X-Ray warning and this function
+ * returns null.
+ * 
+ * @param {boolean} xrayOn - Result of isXRayEnvOn()
+ * @returns {RawXRayProvider|null} The provider when it holds the X-Ray SDK, null otherwise
+ * @private
+ * @example
+ * const provider = createAvailableRawXRayProvider(isXRayEnvOn());
+ * // null when X-Ray env is off, or when aws-xray-sdk-core could not be loaded
+ */
+function createAvailableRawXRayProvider(xrayOn) {
+	if (!xrayOn) {
+		return null;
+	}
+	const provider = new RawXRayProvider();
+	return provider.isAvailable ? provider : null;
+}
+
+/**
  * Initialize the Tracer capability.
  * Selects a TracingProvider based on the following precedence rules:
  * 1. PowertoolsTracerProvider when tracer is importable and not disabled
- * 2. RawXRayProvider when tracer is not available but CacheData_AWSXRayOn is true
+ * 2. RawXRayProvider when X-Ray env (CacheData_AWSXRayOn or CACHE_DATA_AWS_X_RAY_ON)
+ *    is true and aws-xray-sdk-core loads (the provider's isAvailable is true)
  * 3. NoOpTracingProvider otherwise
  * 
  * If PowertoolsTracerProvider construction fails (instance is null after construction),
- * falls back to RawXRayProvider if X-Ray is on, or NoOpTracingProvider otherwise.
+ * writes a warning and applies rules 2 and 3: RawXRayProvider when X-Ray env is on and
+ * aws-xray-sdk-core loads, NoOpTracingProvider otherwise. When NoOpTracingProvider is
+ * selected on this fallback, the tracer capability is marked disabled.
+ * 
+ * When X-Ray env is on and aws-xray-sdk-core cannot be loaded, NoOpTracingProvider is
+ * selected, the start-up line reads tracer=none, and the one X-Ray warning is written
+ * by the RawXRayProvider constructor.
+ * 
+ * Selection reads X-Ray env at call time and nothing from AWS.classes.js.
  * 
  * Stores the selected provider in powertoolsState.tracer.instance.
  * 
@@ -241,8 +273,10 @@ function initTracer() {
 			// PowertoolsTracerProvider construction failed (instance is null)
 			console.warn("[PowertoolsInit] PowertoolsTracerProvider initialization failed, falling back");
 
-			if (xrayOn) {
-				powertoolsState.tracer.instance = new RawXRayProvider();
+			const rawProvider = createAvailableRawXRayProvider(xrayOn);
+
+			if (rawProvider !== null) {
+				powertoolsState.tracer.instance = rawProvider;
 			} else {
 				powertoolsState.tracer.instance = new NoOpTracingProvider();
 				powertoolsState.tracer.enabled = false;
@@ -250,12 +284,8 @@ function initTracer() {
 			return;
 		}
 
-		// Tracer not enabled via Powertools - check X-Ray env vars
-		if (xrayOn) {
-			powertoolsState.tracer.instance = new RawXRayProvider();
-		} else {
-			powertoolsState.tracer.instance = new NoOpTracingProvider();
-		}
+		// Tracer not enabled via Powertools - raw X-Ray only when env is on and the SDK loads
+		powertoolsState.tracer.instance = createAvailableRawXRayProvider(xrayOn) ?? new NoOpTracingProvider();
 	} catch (error) {
 		console.warn(`[WARN] PowertoolsInit.initTracer failed: ${error?.message || "Unknown error"}`);
 		powertoolsState.tracer.instance = new NoOpTracingProvider();

@@ -16,7 +16,7 @@ AWS X-Ray is a distributed tracing service that helps you analyze and debug dist
 
 ## X-Ray in ApiRequest
 
-ApiRequest automatically creates X-Ray subsegments for each API request when running in a Lambda environment with X-Ray enabled. These subsegments include:
+ApiRequest creates X-Ray subsegments for each API request on its own once three things are set up: Active tracing on your Lambda function, `CACHE_DATA_AWS_X_RAY_ON` (or `CacheData_AWSXRayOn`) set to `true`, and `aws-xray-sdk-core` installed in the function. Active tracing alone is not enough. See [Enabling X-Ray in Lambda](#enabling-x-ray-in-lambda). These subsegments include:
 
 - **Unique naming**: Each request gets a unique subsegment name
 - **Request metadata**: Method, host, path, and custom notes
@@ -29,7 +29,7 @@ ApiRequest automatically creates X-Ray subsegments for each API request when run
 
 ### Automatic X-Ray Tracking
 
-X-Ray tracking is automatic when your Lambda function has X-Ray enabled:
+Once Active tracing, the X-Ray variable and the `aws-xray-sdk-core` package are all in place (see [Enabling X-Ray in Lambda](#enabling-x-ray-in-lambda)), ApiRequest creates the subsegments without further code:
 
 ```javascript
 const {tools: {ApiRequest}} = require('@63klabs/cache-data');
@@ -78,6 +78,28 @@ Resources:
       Tracing: Active  # Enable X-Ray tracing
       # ... other properties
 ```
+
+Active tracing is the first of three things ApiRequest needs. Complete the setup with these two steps:
+
+1. **Set the X-Ray variable.** Set `CACHE_DATA_AWS_X_RAY_ON` (or `CacheData_AWSXRayOn`) to `true` in the function's environment. cache-data reads the variable when the package loads.
+
+   ```yaml
+   Environment:
+     Variables:
+       CACHE_DATA_AWS_X_RAY_ON: "true"
+   ```
+
+2. **Install the X-Ray SDK in the function.** The Lambda Node.js runtime does not include `aws-xray-sdk-core`, and cache-data does not install it for you.
+
+   ```bash
+   npm install aws-xray-sdk-core
+   ```
+
+   - The SDK can also come from a Lambda layer (`/opt/nodejs/node_modules`) or from the Powertools for AWS Lambda layer, which includes it.
+   - [Lambda Managed Instances](https://docs.aws.amazon.com/xray/latest/devguide/xray-nodejs.html) need `aws-xray-sdk-core` 3.12.0 or later.
+   - The AWS X-Ray SDKs are in maintenance mode, and [#290](https://github.com/63Klabs/cache-data/issues/290) tracks an OpenTelemetry provider for cache-data.
+
+If the variable is set but the SDK cannot be loaded, tracing stays off. cache-data writes one warning line per cold start, and `AWS.INFO.AWSXRayLoaded` is `false` while `AWS.INFO.AWSXRayOn` is `true`. The exact warning text is quoted in [AWS X-Ray Tracing](../../lambda-optimization/README.md#aws-x-ray-tracing) in the Lambda optimization guide.
 
 ## Subsegment Naming
 

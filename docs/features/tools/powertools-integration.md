@@ -308,14 +308,14 @@ On a function that is opted in, exactly one tracing provider is selected when th
 | Scenario | Provider | `tracer=` in the start-up line |
 |----------|----------|--------------------------------|
 | The Powertools Tracer capability is on | Powertools Tracer | `powertools-tracer` |
-| The Powertools Tracer capability is off or not installed, and X-Ray env is on | Raw X-Ray | `raw-xray` |
-| Neither | No tracing (no-op) | `none` |
+| The Powertools Tracer capability is off or not installed, X-Ray env is on, and `aws-xray-sdk-core` loads | Raw X-Ray | `raw-xray` |
+| Otherwise, including X-Ray env on without `aws-xray-sdk-core` | No tracing (no-op) | `none` |
 
 "X-Ray env is on" means `CacheData_AWSXRayOn` or `CACHE_DATA_AWS_X_RAY_ON` is set to `true` or `1`.
 
-**No Powertools Tracer installed.** If the function is opted in (for example with `CACHE_DATA_POWERTOOLS_LOGGER=true`), has no `@aws-lambda-powertools/tracer`, and X-Ray env is on, the Raw X-Ray provider is selected. It adds the `cache-read`, `cache-write` and `endpoint-request` subsegments using the X-Ray SDK. You get the subsegments without installing a Powertools Tracer.
+**No Powertools Tracer installed.** If the function is opted in (for example with `CACHE_DATA_POWERTOOLS_LOGGER=true`), has no `@aws-lambda-powertools/tracer`, and X-Ray env is on, the Raw X-Ray provider is selected when `aws-xray-sdk-core` can be loaded. It adds the `cache-read`, `cache-write` and `endpoint-request` subsegments using the X-Ray SDK. You need `aws-xray-sdk-core` installed in the function, but not the Powertools Tracer. See the [Enable X-Ray in cache-data](../../lambda-optimization/README.md#aws-x-ray-tracing) step for how to install it. Without the SDK, the start-up line shows `tracer=none` and one X-Ray warning is written.
 
-**A Powertools Tracer that fails to start.** If the Powertools Tracer capability is on but its provider cannot be created, a `[PowertoolsInit]` warning is written. The Raw X-Ray provider is used when X-Ray env is on, and tracing is off otherwise.
+**A Powertools Tracer that fails to start.** If the Powertools Tracer capability is on but its provider cannot be created, a `[PowertoolsInit]` warning is written. The Raw X-Ray provider is used when X-Ray env is on and `aws-xray-sdk-core` loads. Otherwise tracing is off, and when X-Ray env is on, one X-Ray warning is written.
 
 **A function that is not opted in.** No provider is selected and the package creates no `cache-read`, `cache-write` or `endpoint-request` subsegments. `CacheData_AWSXRayOn` works as it did in v1.4.1 and earlier.
 
@@ -431,7 +431,7 @@ Examples, with all three Powertools packages installed:
 | `CACHE_DATA_POWERTOOLS=true` | all `true` | `[PowertoolsInit] tracer=powertools-tracer logger=on metrics=on` |
 | `CACHE_DATA_POWERTOOLS=true`, `CACHE_DATA_POWERTOOLS_METRICS=false` | `{ tracer: true, logger: true, metrics: false }` | `[PowertoolsInit] tracer=powertools-tracer logger=on metrics=off` |
 | `CACHE_DATA_POWERTOOLS_LOGGER=true` | `{ tracer: false, logger: true, metrics: false }` | `[PowertoolsInit] tracer=none logger=on metrics=off` |
-| `CACHE_DATA_POWERTOOLS_METRICS=true`, `CacheData_AWSXRayOn=true` | `{ tracer: false, logger: false, metrics: true }` | `[PowertoolsInit] tracer=raw-xray logger=off metrics=on` |
+| `CACHE_DATA_POWERTOOLS_METRICS=true`, `CacheData_AWSXRayOn=true` | `{ tracer: false, logger: false, metrics: true }` | `[PowertoolsInit] tracer=raw-xray logger=off metrics=on` (`tracer=none` and one X-Ray warning when `aws-xray-sdk-core` cannot be loaded) |
 
 Opted-in functions can also write `[PowertoolsInit]` warnings when something fails to start, such as an invalid `POWERTOOLS_METRICS_NAMESPACE`, and the Logger warning described in [Log level](#log-level).
 

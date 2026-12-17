@@ -15,7 +15,14 @@
  * child. `v2-entry` lets the failure escape, so the parent sees the exit status and
  * stderr a consumer would see.
  *
+ * Scenarios: load-sequence, region-warning, region-source, provider-timing,
+ * xray-exports, xray-counts, xray-output, v2-guard, v2-entry, missing-one, missing-all.
+ * `xray-exports` and `xray-output` record what loading the package writes to stdout and
+ * stderr and return it as `lines`; `xray-output` also reports AWS.INFO and the active
+ * tracing provider.
+ *
  * Spec: .kiro/specs/1-4-0-convert-aws-to-lazy-accessors (design.md, "Child script")
+ * Spec: .kiro/specs/1-4-2-x-ray-tracing-turns-off-silently-when-aws-xray (design.md, "B")
  *
  * Usage:
  *   node test/tools/fixtures/aws-classes-child.cjs <scenario> '<json-object-args>'
@@ -136,6 +143,66 @@ function blockModules(requests) {
 	};
 	return function restoreResolution() {
 		Module._resolveFilename = originalResolve;
+	};
+}
+
+/**
+ * Record everything written to stdout and stderr, one entry per non-empty line.
+ *
+ * Recording happens at the stream level because the X-Ray SDK binds `console.error`
+ * when it loads, so a console spy installed later never sees its output. The runner
+ * also drops stderr when the child exits 0, so the child returns what it recorded in
+ * the RESULT line. Call stop() before report(), so the RESULT line isn't recorded.
+ *
+ * @returns {{lines: Array<string>, stop: function(): void}} Recorded lines and a function that restores both streams
+ */
+function recordOutput() {
+	const lines = [];
+	const originalStdoutWrite = process.stdout.write;
+	const originalStderrWrite = process.stderr.write;
+	const pending = { stdout: "", stderr: "" };
+	let stopped = false;
+
+	const collect = (streamName, chunk) => {
+		const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8");
+		const parts = (pending[streamName] + text).split(/\r?\n/);
+		// The last part is an unfinished line (or "" after a trailing newline)
+		pending[streamName] = parts.pop();
+		for (const part of parts) {
+			if (part.length > 0) {
+				lines.push(part);
+			}
+		}
+	};
+
+	const recorder = (streamName) => function recordedWrite(chunk, ...rest) {
+		collect(streamName, chunk);
+		const callback = rest.find((value) => typeof value === "function");
+		if (callback !== undefined) {
+			callback();
+		}
+		return true;
+	};
+
+	process.stdout.write = recorder("stdout");
+	process.stderr.write = recorder("stderr");
+
+	return {
+		lines,
+		stop() {
+			if (stopped) {
+				return;
+			}
+			stopped = true;
+			process.stdout.write = originalStdoutWrite;
+			process.stderr.write = originalStderrWrite;
+			for (const streamName of ["stdout", "stderr"]) {
+				if (pending[streamName].length > 0) {
+					lines.push(pending[streamName]);
+					pending[streamName] = "";
+				}
+			}
+		}
 	};
 }
 
@@ -357,21 +424,28 @@ function providerTiming() {
  * Report the X-Ray bindings after loading the entry, without reading any service accessor.
  *
  * @param {{blockXray?: boolean}} args - blockXray makes aws-xray-sdk-core unresolvable during load
- * @returns {Object} Null checks, identity checks, export names, and loaded packages
+ * @returns {Object} Null checks, identity checks, export names, loaded packages, and the lines written during load
  */
 function xrayExports(args) {
 	const restoreResolution = args.blockXray === true ? blockModules([XRAY_PACKAGE]) : null;
-	const entry = loadEntry();
-	if (restoreResolution !== null) {
-		restoreResolution();
+	const recorder = recordOutput();
+	let entry;
+	try {
+		entry = loadEntry();
+	} finally {
+		recorder.stop();
+		if (restoreResolution !== null) {
+			restoreResolution();
+		}
 	}
+	const lines = recorder.lines;
 
 	const xrayEnv = xrayEnvironment();
 	// Captured before any getter is read, so nothing below can affect them
 	const servicePackagesLoaded = loadedServicePackages();
 	const xraySdkLoaded = isPackageLoaded(XRAY_PACKAGE);
 	if (!entry.ok) {
-		return { xrayEnv, entryLoaded: false, entryError: entry.error, servicePackagesLoaded, xraySdkLoaded };
+		return { xrayEnv, entryLoaded: false, entryError: entry.error, servicePackagesLoaded, xraySdkLoaded, lines };
 	}
 
 	const tools = entry.value.tools;
@@ -387,7 +461,71 @@ function xrayExports(args) {
 		aliasIdentical: tools.AwsXRay === xray,
 		getterIdentical: tools.AWS.XRay === xray,
 		classesExportsIdentical: classes.AWSXRay === xray && classes.AwsXRay === xray,
-		classesExportNames: Object.keys(classes).sort()
+		classesExportNames: Object.keys(classes).sort(),
+		lines
+	};
+}
+
+/**
+ * Record what loading the entry writes, then report the X-Ray state (diagnostics tests).
+ *
+ * Steps: record and optionally block aws-xray-sdk-core; load the entry and optionally read
+ * one accessor; restore resolution and stop recording; read AWS.INFO and only then check
+ * whether the SDK is loaded, so a test can show that reading INFO loads nothing.
+ *
+ * @param {{blockXray?: boolean, read?: string}} args - blockXray makes aws-xray-sdk-core unresolvable during load; read names one accessor to read once after load
+ * @returns {Object} The environment seen, recorded lines, AWS.INFO X-Ray fields, the active tracing provider name, and whether the SDK is loaded
+ * @throws {Error} When read isn't an accessor name
+ */
+function xrayOutput(args) {
+	const read = args.read ?? null;
+	if (read !== null && !ACCESSORS.includes(read)) {
+		throw new Error(`read must be one of: ${ACCESSORS.join(", ")}`);
+	}
+
+	const xrayEnv = xrayEnvironment();
+	const restoreResolution = args.blockXray === true ? blockModules([XRAY_PACKAGE]) : null;
+	const recorder = recordOutput();
+	let entry;
+	try {
+		entry = loadEntry();
+		if (entry.ok && read !== null) {
+			attempt(() => entry.value.tools.AWS[read]);
+		}
+	} finally {
+		if (restoreResolution !== null) {
+			restoreResolution();
+		}
+		recorder.stop();
+	}
+
+	const provider = require(POWERTOOLS_INIT_PATH).getActiveTracingProvider();
+	const providerName = provider?.name ?? null;
+	if (!entry.ok) {
+		return {
+			xrayEnv,
+			entryLoaded: false,
+			entryError: entry.error,
+			lines: recorder.lines,
+			info: null,
+			provider: providerName,
+			xraySdkLoaded: isPackageLoaded(XRAY_PACKAGE),
+			read
+		};
+	}
+
+	// INFO is read before xraySdkLoaded is computed: reading it must not load the SDK
+	const info = entry.value.tools.AWS.INFO;
+	const xraySdkLoaded = isPackageLoaded(XRAY_PACKAGE);
+
+	return {
+		xrayEnv,
+		entryLoaded: true,
+		lines: recorder.lines,
+		info: { AWSXRayOn: info?.AWSXRayOn ?? null, AWSXRayLoaded: info?.AWSXRayLoaded ?? null },
+		provider: providerName,
+		xraySdkLoaded,
+		read
 	};
 }
 
@@ -566,6 +704,7 @@ const SCENARIOS = Object.freeze({
 	"provider-timing": providerTiming,
 	"xray-exports": xrayExports,
 	"xray-counts": xrayCounts,
+	"xray-output": xrayOutput,
 	"v2-guard": v2Guard,
 	"v2-entry": v2Entry,
 	"missing-one": missingOne,

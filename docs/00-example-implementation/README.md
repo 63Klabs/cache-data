@@ -223,7 +223,10 @@ See [example-template-lambda-function.yml](./example-template-lambda-function.ym
 - `CACHE_DATA_PURGE_EXPIRED_CACHE_ENTRIES_AFTER_X_HRS`: Retention period for expired cache (default: 24)
 - `CACHE_DATA_ERROR_EXP_IN_SECONDS`: Error cache duration (default: 300)
 - `CACHE_DATA_TIME_ZONE_FOR_INTERVAL`: Timezone for interval calculations (default: "Etc/UTC")
-- `CACHE_DATA_AWS_X_RAY_ON`: Enable X-Ray tracing (default: false)
+- `CACHE_DATA_AWS_X_RAY_ON`: Enable X-Ray tracing (default: false). Requires `aws-xray-sdk-core` in the function, which the Lambda Node.js runtime does not include. Without it, tracing stays off and cache-data writes one warning. See [Enable X-Ray in cache-data](../lambda-optimization/README.md#aws-x-ray-tracing) for the install step and the warning text.
+  - The SDK can also come from a Lambda layer (`/opt/nodejs/node_modules`) or from the Powertools for AWS Lambda layer, which includes it.
+  - [Lambda Managed Instances](https://docs.aws.amazon.com/xray/latest/devguide/xray-nodejs.html) need `aws-xray-sdk-core` 3.12.0 or later.
+  - The AWS X-Ray SDKs are in maintenance mode, and [#290](https://github.com/63Klabs/cache-data/issues/290) tracks an OpenTelemetry provider for cache-data.
 - `CACHE_DATA_USE_TOOLS_HASH_METHOD`: **Deprecated (no longer used as of 1.4.0).** This env var is silently ignored. Cache-key hashing always uses the built-in hasher (`DataHasher`).
 
 ## Related Documentation
