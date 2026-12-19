@@ -69,9 +69,6 @@ function _getPowertoolsInit() {
 	return _powertoolsInit;
 }
 
-/* Cold start tracking for endpoint metrics */
-let _coldStartRecorded = false;
-
 /**
  * Makes a request to a remote endpoint with the specified connection configuration.
  * 
@@ -299,19 +296,6 @@ class Endpoint {
 
 			// send the call
 			try {
-
-				// Record cold start metric on first invocation
-				try {
-					if (!_coldStartRecorded) {
-						const metricsHelper = _getPowertoolsInit().getMetricsHelper();
-						if (metricsHelper && metricsHelper.isActive) {
-							metricsHelper.recordColdStart();
-						}
-						_coldStartRecorded = true;
-					}
-				} catch {
-					// Instrumentation errors never interrupt endpoint operations
-				}
 
 				// Open tracing subsegment for endpoint request
 				try {

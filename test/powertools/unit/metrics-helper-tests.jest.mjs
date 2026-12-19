@@ -2,13 +2,17 @@
  * Unit tests for MetricsHelper module.
  * 
  * Tests cache hit/miss/write metric emission, endpoint request metrics,
- * cold start recording, flush behavior, no-op behavior when Metrics
- * is not available, and error swallowing during emission.
+ * cold start recording (once per helper, operation dimension "lambda-init"),
+ * flush behavior, no-op behavior when Metrics is not available, and error
+ * swallowing during emission.
  * 
  * Requirements: 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.7, 9.1, 9.2, 9.3, 9.4, 10.1, 10.2, 10.3, 10.4
+ * Spec 1-4-2-powertools-metrics-coldstart-is-recorded-only-on: 2.6, 4.1, 4.2, 6.1, 6.2, 6.3, 6.4, 8.1, 11.1, 11.2, 11.12
  */
 
 import { describe, it, expect, jest, beforeEach, afterEach } from "@jest/globals";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 // Import MetricsHelper via TestHarness
 const MetricsHelperModule = await import("../../../src/lib/utils/MetricsHelper.js");
@@ -233,7 +237,7 @@ describe("MetricsHelper", () => {
 
 			helper.recordColdStart();
 
-			expect(addDimensionSpy).toHaveBeenCalledWith("operation", "endpoint-request");
+			expect(addDimensionSpy).toHaveBeenCalledWith("operation", "lambda-init");
 			expect(addMetricSpy).toHaveBeenCalledWith("ColdStart", expect.anything(), 1);
 		});
 
@@ -252,22 +256,109 @@ describe("MetricsHelper", () => {
 
 			expect(addMetricSpy).not.toHaveBeenCalled();
 		});
-	});
 
-	describe("markWarm()", () => {
-
-		it("should prevent future cold start recording", () => {
+		it("should emit lambda-init dimension, one ColdStart metric and one publish on the first call only", () => {
 			const helper = new MetricsHelper("TestNamespace", "test-service");
 			const metrics = helper.instance;
 
 			const addMetricSpy = jest.spyOn(metrics, "addMetric").mockImplementation(() => {});
-			jest.spyOn(metrics, "addDimension").mockImplementation(() => {});
-			jest.spyOn(metrics, "publishStoredMetrics").mockImplementation(() => {});
+			const addDimensionSpy = jest.spyOn(metrics, "addDimension").mockImplementation(() => {});
+			const publishSpy = jest.spyOn(metrics, "publishStoredMetrics").mockImplementation(() => {});
 
-			helper.markWarm();
 			helper.recordColdStart();
 
-			expect(addMetricSpy).not.toHaveBeenCalled();
+			expect(addDimensionSpy).toHaveBeenCalledTimes(1);
+			expect(addDimensionSpy).toHaveBeenCalledWith("operation", "lambda-init");
+			expect(addMetricSpy).toHaveBeenCalledTimes(1);
+			expect(addMetricSpy).toHaveBeenCalledWith("ColdStart", "Count", 1);
+			expect(publishSpy).toHaveBeenCalledTimes(1);
+
+			helper.recordColdStart();
+			helper.recordColdStart();
+
+			expect(addDimensionSpy).toHaveBeenCalledTimes(1);
+			expect(addMetricSpy).toHaveBeenCalledTimes(1);
+			expect(publishSpy).toHaveBeenCalledTimes(1);
+		});
+
+		it("should serialize one ColdStart document with dimensions service and operation only", () => {
+			const helper = new MetricsHelper("TestNamespace", "example-service");
+			const metrics = helper.instance;
+			const documents = [];
+
+			jest.spyOn(metrics, "publishStoredMetrics").mockImplementation(function () {
+				documents.push(JSON.parse(JSON.stringify(this.serializeMetrics())));
+				this.clearMetrics();
+				this.clearDimensions();
+			});
+
+			helper.recordColdStart();
+
+			expect(documents).toHaveLength(1);
+			const document = documents[0];
+			const directive = document._aws.CloudWatchMetrics[0];
+			expect(directive.Namespace).toBe("TestNamespace");
+			expect(directive.Dimensions).toEqual([["service", "operation"]]);
+			expect(directive.Metrics).toEqual([{ Name: "ColdStart", Unit: "Count" }]);
+			expect(document.service).toBe("example-service");
+			expect(document.operation).toBe("lambda-init");
+			expect(document.ColdStart).toBe(1);
+			expect(JSON.stringify(document)).not.toContain("endpoint-request");
+		});
+
+		it("should do nothing and not throw when the helper is not active", () => {
+			const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+			const helper = new MetricsHelper("", "");
+			warnSpy.mockClear();
+
+			expect(helper.isActive).toBe(false);
+
+			expect(() => helper.recordColdStart()).not.toThrow();
+			expect(() => helper.recordColdStart()).not.toThrow();
+
+			// No Metrics instance exists, so nothing can be called and nothing is warned
+			expect(warnSpy).not.toHaveBeenCalled();
+			expect(helper.instance).toBe(null);
+		});
+
+		it("should warn once and not throw when addMetric throws, and not retry on a later call", () => {
+			const helper = new MetricsHelper("TestNamespace", "test-service");
+			const metrics = helper.instance;
+
+			jest.spyOn(metrics, "addDimension").mockImplementation(() => {});
+			const addMetricSpy = jest.spyOn(metrics, "addMetric").mockImplementation(() => {
+				throw new Error("example emit failure");
+			});
+			jest.spyOn(metrics, "publishStoredMetrics").mockImplementation(() => {});
+			const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+
+			expect(() => helper.recordColdStart()).not.toThrow();
+
+			expect(warnSpy).toHaveBeenCalledTimes(1);
+			expect(String(warnSpy.mock.calls[0][0])).toContain("MetricsHelper._emit failed: example emit failure");
+
+			expect(() => helper.recordColdStart()).not.toThrow();
+
+			expect(warnSpy).toHaveBeenCalledTimes(1);
+			expect(addMetricSpy).toHaveBeenCalledTimes(1);
+		});
+
+		it("should not have markWarm() and should take no parameters", () => {
+			const helper = new MetricsHelper("TestNamespace", "test-service");
+
+			expect(typeof helper.markWarm).toBe("undefined");
+			expect(helper.recordColdStart.length).toBe(0);
+		});
+
+		it("should have no markWarm, no #coldStart field and the lambda-init value in the source", () => {
+			const sourcePath = fileURLToPath(new URL("../../../src/lib/utils/MetricsHelper.js", import.meta.url));
+			const source = readFileSync(sourcePath, "utf8");
+
+			expect(source).not.toContain("markWarm");
+			// #coldStartRecorded stays, so match the removed field name followed by a space or "="
+			expect(source).not.toContain("#coldStart ");
+			expect(source).not.toContain("#coldStart=");
+			expect(source).toContain("\"lambda-init\"");
 		});
 	});
 
@@ -379,7 +470,6 @@ describe("MetricsHelper", () => {
 			expect(() => helper.recordEndpointRequest(40, 200)).not.toThrow();
 			expect(() => helper.recordEndpointRequest(50, 500)).not.toThrow();
 			expect(() => helper.recordColdStart()).not.toThrow();
-			expect(() => helper.markWarm()).not.toThrow();
 			expect(() => helper.flush()).not.toThrow();
 		});
 

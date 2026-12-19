@@ -163,6 +163,27 @@ To integrate documentation validation into your CI/CD pipeline:
 
 The script will exit with code 1 if validation fails, causing the CI/CD pipeline to fail.
 
+### verify-coldstart.mjs
+
+One-command live-function verification of the `ColdStart` metric (spec `1-4-2-powertools-metrics-coldstart-is-recorded-only-on`, conditions C1 to C6). It makes real AWS calls: it creates a throwaway IAM role and Lambda function named `coldstart-verify-<runId>`, runs the conditions, writes a Markdown report, and deletes everything it created. It is not part of the published package.
+
+#### Usage
+
+```bash
+# Show the plan. Makes no AWS call
+node scripts/verify-coldstart.mjs --dry-run --region us-east-1
+
+# Run C1 to C5 (add --with-c6 for provisioned concurrency, which is billed while it exists)
+node scripts/verify-coldstart.mjs --region us-east-1
+
+# Delete resources that a failed run left behind
+node scripts/verify-coldstart.mjs --cleanup <runId> --region us-east-1
+```
+
+Options: `--region`, `--profile`, `--runtime nodejs22.x|nodejs24.x`, `--arch x86_64|arm64`, `--with-c6`, `--out <dir>`, `--yes`, `--dry-run`, `--cleanup <runId>`, `--help`.
+
+The report is written to `./.verify-output/<runId>/report.md`, which `.gitignore` excludes. Exit codes: `0` all required checks passed, `1` a check failed, `2` refused to start, `3` the run stopped on an error, `4` a deletion failed. Nothing the script creates is tagged. It finds its resources again by the exact name `coldstart-verify-<runId>`, so `--cleanup <runId>` needs no tag permission and exits with `0` when nothing is left. When a call is refused, it prints the missing action (for example `iam:AttachRolePolicy`) and the `--cleanup` command. See `.kiro/specs/1-4-2-powertools-metrics-coldstart-is-recorded-only-on/VERIFICATION.md` for the prerequisites, the AWS permissions and how to read the report.
+
 ## Maintenance
 
 The validation script should be updated when:

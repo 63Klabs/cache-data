@@ -27,6 +27,8 @@ coverage/
 coverage-jest/
 .nyc_output/
 
+# Reports of scripts/verify-coldstart.mjs (live-function verification)
+.verify-output/
 # Keep important dotfiles
 !.gitignore
 !.github

@@ -68,7 +68,11 @@ const CLEARED_VARIABLES = [
 	"LOG_LEVEL",
 	"AWS_LAMBDA_LOG_LEVEL",
 	"CACHE_DATA_ENV",
-	"CACHE_DATA_LOG_LEVEL"
+	"CACHE_DATA_LOG_LEVEL",
+	// Read by the start-up ColdStart record (design.md F5) and by Powertools Metrics (design.md F9)
+	"AWS_LAMBDA_INITIALIZATION_TYPE",
+	"POWERTOOLS_DEV",
+	"POWERTOOLS_METRICS_DISABLED"
 ];
 
 const SUMMARY_LINE_PATTERN = /^\[PowertoolsInit\] tracer=\S+ logger=(on|off) metrics=(on|off)$/;
@@ -132,6 +136,28 @@ function parseJsonLines(lines) {
 		}
 	}
 	return parsed;
+}
+
+/**
+ * Return every recorded line that parses to a JSON object with an `_aws` key (an EMF line),
+ * with its index in `lines`.
+ *
+ * @param {Array<string>} lines - Lines recorded by the child
+ * @returns {Array<{ index: number, raw: string, value: Object }>} EMF lines, in order
+ */
+function emfLines(lines) {
+	const found = [];
+	lines.forEach((line, index) => {
+		try {
+			const value = JSON.parse(line);
+			if (value !== null && typeof value === "object" && "_aws" in value) {
+				found.push({ index, raw: line, value });
+			}
+		} catch {
+			// Not JSON: a plain log line
+		}
+	});
+	return found;
 }
 
 /**
@@ -259,6 +285,51 @@ describe("Powertools module load (subprocess)", () => {
 		expect(entry.function_request_id).toBe(EXAMPLE_REQUEST_ID);
 		expect(entry.function_name).toBe("example-function");
 	}, JEST_TIMEOUT_MS);
+
+	describe("ColdStart at start-up", () => {
+		const METRICS_SUMMARY = "[PowertoolsInit] tracer=none logger=off metrics=on";
+
+		it("on-demand: writes one ColdStart EMF line with operation lambda-init after the Summary line", () => {
+			const { result, lines } = runChild("load", {
+				CACHE_DATA_POWERTOOLS_METRICS: "true",
+				AWS_LAMBDA_INITIALIZATION_TYPE: "on-demand",
+				POWERTOOLS_SERVICE_NAME: "example-service"
+			});
+			expect(result.state).toEqual({ tracer: false, logger: false, metrics: true });
+			expectSummary(lines, METRICS_SUMMARY);
+
+			const emf = emfLines(lines);
+			expect(emf).toHaveLength(1);
+			const [{ index, raw, value }] = emf;
+			expect(value._aws.CloudWatchMetrics[0].Dimensions).toEqual([["service", "operation"]]);
+			expect(value._aws.CloudWatchMetrics[0].Metrics).toEqual([{ Name: "ColdStart", Unit: "Count" }]);
+			expect(value.operation).toBe("lambda-init");
+			expect(value.service).toBe("example-service");
+			expect(value.ColdStart).toBe(1);
+			expect(raw).toContain("\"operation\":\"lambda-init\"");
+			expect(index).toBeGreaterThan(lines.indexOf(METRICS_SUMMARY));
+		}, JEST_TIMEOUT_MS);
+
+		it("variable not set: writes no EMF line", () => {
+			const { lines } = runChild("load", { CACHE_DATA_POWERTOOLS_METRICS: "true" });
+			expectSummary(lines, METRICS_SUMMARY);
+			expect(emfLines(lines)).toEqual([]);
+		}, JEST_TIMEOUT_MS);
+
+		it("provisioned-concurrency: writes no EMF line", () => {
+			const { lines } = runChild("load", {
+				CACHE_DATA_POWERTOOLS_METRICS: "true",
+				AWS_LAMBDA_INITIALIZATION_TYPE: "provisioned-concurrency"
+			});
+			expectSummary(lines, METRICS_SUMMARY);
+			expect(emfLines(lines)).toEqual([]);
+		}, JEST_TIMEOUT_MS);
+
+		it("Not opted in with on-demand: starts nothing and writes nothing", () => {
+			const output = runChild("load", { AWS_LAMBDA_INITIALIZATION_TYPE: "on-demand" });
+			expectNotStarted(output);
+		}, JEST_TIMEOUT_MS);
+	});
 
 	it("Context, not opted in: addLambdaContext() changes nothing and the plain log line is written", () => {
 		const { result, lines } = runChild("context", {});

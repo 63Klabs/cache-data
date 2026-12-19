@@ -2,18 +2,20 @@
 
 ## v1.4.2
 
-- [ ] Powertools integration never starts
-  - 1-4-2-powertools-integration-never-starts-the-package - waiting
+- [x] Powertools integration never starts
+  - 1-4-2-powertools-integration-never-starts-the-package
   - [gh issue #278](https://github.com/63Klabs/cache-data/issues/278)
-- [ ] X-Ray tracing turns off silently when aws-xray-sdk-core is not installed
+- [x] X-Ray tracing turns off silently when aws-xray-sdk-core is not installed
   - [gh issue #289](https://github.com/63Klabs/cache-data/issues/289)
-- [ ] Powertools metrics: ColdStart is recorded only on the endpoint path
+- [x] Powertools metrics: ColdStart is recorded only on the endpoint path
   - [gh issue #283](https://github.com/63Klabs/cache-data/issues/283)
 - [ ] Powertools metrics: one EMF document is written per cache
   - [gh issue #282](https://github.com/63Klabs/cache-data/issues/282)
 - [ ] Powertools Tracer: concurrent cache and endpoint operations
   - [gh issue #281](https://github.com/63Klabs/cache-data/issues/281)
-
+- [ ] Remove the unused captureHttp() function and #XRayOn getter from AWS.classes.js
+  - [gh issue #292](https://github.com/63Klabs/cache-data/issues/292)
+- [ ] Update documentation to list the ssm resolve option.
 ## v1.4.3
 
 - [ ] Generate JSON log formats when Lambda AWS_LAMBDA_LOG_FORMAT is set to json

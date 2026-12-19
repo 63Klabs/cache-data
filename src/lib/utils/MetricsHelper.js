@@ -10,7 +10,7 @@
  * - Safe import of @aws-lambda-powertools/metrics (never throws)
  * - Cache hit/miss/write latency metrics
  * - Endpoint request latency and error metrics
- * - Cold start detection (emitted once per Lambda instance)
+ * - ColdStart metric, once per on-demand execution environment, recorded by PowertoolsInit at start-up (operation dimension `lambda-init`)
  * - Operation dimension on every emitted metric
  * - All methods catch and swallow errors (never throw)
  * - Namespace validation (1-256 chars, CloudWatch-valid characters)
@@ -106,7 +106,6 @@ function isValidNamespace(namespace) {
  */
 class MetricsHelper {
 	#metrics = null;
-	#coldStart = true;
 	#coldStartRecorded = false;
 	#MetricUnit = null;
 
@@ -261,43 +260,34 @@ class MetricsHelper {
 	}
 
 	/**
-	 * Record cold start metric (once per Lambda instance).
+	 * Record the ColdStart metric, at most once per MetricsHelper instance.
 	 * 
-	 * This method emits a ColdStart count metric exactly once. Subsequent calls
-	 * are no-ops. After markWarm() is called, this method also becomes a no-op.
+	 * PowertoolsInit calls this once, while the package loads in the Lambda Init phase,
+	 * and only for an on-demand execution environment. Later calls are no-ops. When the
+	 * helper is not active, this method emits nothing. It never throws: an emission error
+	 * is caught by _emit() and written as a warning.
+	 * 
+	 * The metric is published at once by _emit(), as its own EMF line, so it needs no
+	 * call to flush().
 	 * 
 	 * Emits:
-	 * - ColdStart (Count, 1) — only on first call when #coldStart is true
+	 * - ColdStart (Count, 1)
 	 * 
-	 * Operation dimension: "endpoint-request"
+	 * Operation dimension: "lambda-init"
 	 * 
+	 * @returns {void}
 	 * @example
-	 * helper.recordColdStart(); // Emits ColdStart=1
+	 * helper.recordColdStart(); // Emits ColdStart=1 with operation "lambda-init"
 	 * helper.recordColdStart(); // No-op (already recorded)
 	 */
 	recordColdStart() {
-		if (this.#coldStartRecorded || !this.#coldStart) {
+		if (this.#coldStartRecorded) {
 			return;
 		}
-		this._emit("endpoint-request", (m) => {
+		this.#coldStartRecorded = true;
+		this._emit("lambda-init", (m) => {
 			m.addMetric("ColdStart", this.#MetricUnit.Count, 1);
 		});
-		this.#coldStartRecorded = true;
-	}
-
-	/**
-	 * Mark that the cold start phase is over.
-	 * 
-	 * After calling this method, recordColdStart() becomes a no-op even if
-	 * it was never called. This is used to indicate that the Lambda instance
-	 * has completed its first invocation.
-	 * 
-	 * @example
-	 * helper.markWarm();
-	 * helper.recordColdStart(); // No-op — instance is warm
-	 */
-	markWarm() {
-		this.#coldStart = false;
 	}
 
 	/**
@@ -337,7 +327,7 @@ class MetricsHelper {
 	 * All errors are caught and logged — metric emission never interrupts
 	 * business logic.
 	 * 
-	 * @param {string} operation - Dimension value (e.g., "cache-read", "cache-write", "endpoint-request")
+	 * @param {string} operation - Dimension value (e.g., "cache-read", "cache-write", "endpoint-request", "lambda-init")
 	 * @param {function} fn - Function that receives the Metrics instance and adds metrics
 	 * @private
 	 * @example

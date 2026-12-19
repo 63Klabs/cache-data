@@ -7,7 +7,7 @@
  * - recordCacheMiss() → "cache-read"
  * - recordCacheWrite() → "cache-write"
  * - recordEndpointRequest() → "endpoint-request"
- * - recordColdStart() → "endpoint-request"
+ * - recordColdStart() → "lambda-init"
  * 
  * **Validates: Requirements 10.2**
  * 
@@ -149,15 +149,15 @@ describe("Property 12: Operation Dimension Correctness", () => {
 		});
 	});
 
-	describe("recordColdStart adds operation dimension 'endpoint-request'", () => {
+	describe("recordColdStart adds operation dimension 'lambda-init'", () => {
 
 		/**
 		 * **Validates: Requirements 10.2**
 		 * 
-		 * recordColdStart() adds dimension "operation" = "endpoint-request".
+		 * recordColdStart() adds dimension "operation" = "lambda-init".
 		 * Since cold start is recorded only once, we create a fresh helper each iteration.
 		 */
-		it("Property: recordColdStart() always adds operation dimension 'endpoint-request'", () => {
+		it("Property: recordColdStart() always adds operation dimension 'lambda-init'", () => {
 			fc.assert(
 				fc.property(
 					fc.integer({ min: 1, max: 100 }),
@@ -172,9 +172,64 @@ describe("Property 12: Operation Dimension Correctness", () => {
 
 						freshHelper.recordColdStart();
 
-						expect(freshAddDimensionSpy).toHaveBeenCalledWith("operation", "endpoint-request");
+						expect(freshAddDimensionSpy).toHaveBeenCalledWith("operation", "lambda-init");
 
 						freshAddDimensionSpy.mockRestore();
+					}
+				),
+				{ numRuns: 100 }
+			);
+		});
+	});
+
+	describe("Property 4: Operation dimension of every record method", () => {
+
+		/**
+		 * **Validates: Requirements 4.1, 4.3, 11.1**
+		 * 
+		 * For each of the five record methods, a fresh MetricsHelper adds the
+		 * dimension "operation" exactly once, with the value from a literal map
+		 * written in this test. A fresh helper per run keeps recordColdStart()
+		 * from being a no-op through its once-only guard.
+		 */
+		it("Property: each record method adds exactly one operation dimension with its expected value", () => {
+			const expectedOperations = {
+				recordCacheHit: "cache-read",
+				recordCacheMiss: "cache-read",
+				recordCacheWrite: "cache-write",
+				recordEndpointRequest: "endpoint-request",
+				recordColdStart: "lambda-init"
+			};
+
+			fc.assert(
+				fc.property(
+					fc.constantFrom(
+						"recordCacheHit",
+						"recordCacheMiss",
+						"recordCacheWrite",
+						"recordEndpointRequest",
+						"recordColdStart"
+					),
+					fc.double({ min: 0, max: 10000, noNaN: true, noDefaultInfinity: true }),
+					fc.integer({ min: 100, max: 599 }),
+					(methodName, durationMs, statusCode) => {
+						const freshHelper = new MetricsHelper("TestNamespace", "test-service");
+						expect(freshHelper.isActive).toBe(true);
+
+						const freshAddDimensionSpy = jest.spyOn(freshHelper.instance, "addDimension").mockImplementation(() => {});
+						jest.spyOn(freshHelper.instance, "addMetric").mockImplementation(() => {});
+						jest.spyOn(freshHelper.instance, "publishStoredMetrics").mockImplementation(() => {});
+
+						if (methodName === "recordColdStart") {
+							freshHelper.recordColdStart();
+						} else if (methodName === "recordEndpointRequest") {
+							freshHelper.recordEndpointRequest(durationMs, statusCode);
+						} else {
+							freshHelper[methodName](durationMs);
+						}
+
+						expect(freshAddDimensionSpy).toHaveBeenCalledTimes(1);
+						expect(freshAddDimensionSpy).toHaveBeenCalledWith("operation", expectedOperations[methodName]);
 					}
 				),
 				{ numRuns: 100 }

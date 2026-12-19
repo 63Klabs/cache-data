@@ -8,7 +8,7 @@
  * - PowertoolsTracerProvider is selected
  * - LoggerBridge is active and produces structured output
  * - MetricsHelper is active and emits metrics
- * - Cold start metric is emitted once
+ * - Cold start metric is recorded once at start-up for on-demand environments
  * 
  * Validates: Requirements 1.1, 5.4, 5.5, 5.6, 6.1, 6.2, 8.1, 8.2, 9.1, 9.3
  */
@@ -444,23 +444,7 @@ describe("Full Powertools Integration (all packages available)", () => {
 			expect(coldStartCalls).toHaveLength(1);
 		});
 
-		it("should not emit ColdStart after markWarm is called", () => {
-			initPowertools();
-			const metrics = getMetricsHelper();
-
-			const metricsInstance = metrics.instance;
-			const addMetricSpy = jest.spyOn(metricsInstance, "addMetric");
-
-			metrics.markWarm();
-			metrics.recordColdStart();
-
-			const coldStartCalls = addMetricSpy.mock.calls.filter(
-				call => call[0] === "ColdStart"
-			);
-			expect(coldStartCalls).toHaveLength(0);
-		});
-
-		it("should emit ColdStart with operation dimension endpoint-request", () => {
+		it("should emit ColdStart with operation dimension lambda-init", () => {
 			initPowertools();
 			const metrics = getMetricsHelper();
 
@@ -469,7 +453,7 @@ describe("Full Powertools Integration (all packages available)", () => {
 
 			metrics.recordColdStart();
 
-			expect(addDimensionSpy).toHaveBeenCalledWith("operation", "endpoint-request");
+			expect(addDimensionSpy).toHaveBeenCalledWith("operation", "lambda-init");
 		});
 	});
 

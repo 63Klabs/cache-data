@@ -13,11 +13,18 @@
  * and package availability. It follows the same guarded initialization pattern as the
  * existing X-Ray integration in AWS.classes.js.
  * 
+ * When metrics are on, initPowertools() records the ColdStart metric once, after the
+ * start-up line, with the operation dimension "lambda-init", and only when
+ * AWS_LAMBDA_INITIALIZATION_TYPE is "on-demand". The package loads in the Lambda Init
+ * phase when it is required at module scope, so the record is written during Init.
+ * 
  * Environment Variables:
  * - CACHE_DATA_POWERTOOLS: Master switch for all Powertools features
  * - CACHE_DATA_POWERTOOLS_TRACER: Individual tracer control
  * - CACHE_DATA_POWERTOOLS_LOGGER: Individual logger control
  * - CACHE_DATA_POWERTOOLS_METRICS: Individual metrics control
+ * - AWS_LAMBDA_INITIALIZATION_TYPE: Set by Lambda. Read only on the Opted-in path and only
+ *   when metrics are on. The ColdStart metric is recorded only when it is "on-demand"
  * 
  * @private
  * @module src/lib/tools/PowertoolsInit
@@ -392,6 +399,67 @@ function writeSummaryLine() {
 	console.info(`[PowertoolsInit] tracer=${providerName} logger=${state.logger ? "on" : "off"} metrics=${state.metrics ? "on" : "off"}`);
 }
 
+/**
+ * The one AWS_LAMBDA_INITIALIZATION_TYPE value that records the ColdStart metric.
+ * @type {string}
+ * @private
+ */
+const ON_DEMAND_INITIALIZATION_TYPE = "on-demand";
+
+/**
+ * Whether Lambda initialized this execution environment on demand.
+ * 
+ * Reads AWS_LAMBDA_INITIALIZATION_TYPE once. Returns true only when the value, with
+ * surrounding whitespace removed, is exactly "on-demand" in the same case. Every other
+ * value, including an absent or empty variable, "provisioned-concurrency", "snap-start"
+ * and values Lambda may add later, returns false.
+ * 
+ * The value is compared with a fixed string and is never logged.
+ * 
+ * @returns {boolean} True for an on-demand execution environment
+ * @private
+ * @example
+ * // AWS_LAMBDA_INITIALIZATION_TYPE=on-demand
+ * isOnDemandInitialization(); // true
+ * 
+ * // AWS_LAMBDA_INITIALIZATION_TYPE=provisioned-concurrency, or unset outside Lambda
+ * isOnDemandInitialization(); // false
+ */
+function isOnDemandInitialization() {
+	// >! Reserved variable set by Lambda. Compared with a fixed string, never logged
+	const value = process.env.AWS_LAMBDA_INITIALIZATION_TYPE;
+	return typeof value === "string" && value.trim() === ON_DEMAND_INITIALIZATION_TYPE;
+}
+
+/**
+ * Record the ColdStart metric once, while the package loads in the Lambda Init phase.
+ * 
+ * Does nothing unless Metrics is on: the metrics capability is enabled and the Metrics
+ * helper exists and is active. Only then reads AWS_LAMBDA_INITIALIZATION_TYPE, and records
+ * ColdStart (operation "lambda-init") only for an on-demand execution environment.
+ * 
+ * Called once, from initPowertools(), after the Summary line. Has no try/catch of its own:
+ * an error goes to the handler of initPowertools(), and an emission error to the handler
+ * of MetricsHelper._emit().
+ * 
+ * @returns {void}
+ * @private
+ * @example
+ * // CACHE_DATA_POWERTOOLS_METRICS=true and AWS_LAMBDA_INITIALIZATION_TYPE=on-demand
+ * recordColdStartAtInit();
+ * // stdout: {"_aws":{...},"service":"my-service","operation":"lambda-init","ColdStart":1}
+ */
+function recordColdStartAtInit() {
+	const helper = powertoolsState.metrics.instance;
+	if (!powertoolsState.metrics.enabled || helper === null || !helper.isActive) {
+		return;
+	}
+	if (!isOnDemandInitialization()) {
+		return;
+	}
+	helper.recordColdStart();
+}
+
 /* =============================================================================
  * Main Initialization
  * -------------------------------------------------------------------------- */
@@ -419,6 +487,10 @@ function writeSummaryLine() {
  * 4. Initializes the Logger and Metrics when enabled
  * 5. Writes one Summary line with console.info:
  *    [PowertoolsInit] tracer=<provider name> logger=<on|off> metrics=<on|off>
+ * 6. When metrics are on (the capability is enabled and the Metrics helper is active)
+ *    and AWS_LAMBDA_INITIALIZATION_TYPE, trimmed, is exactly "on-demand", records
+ *    ColdStart once with operation "lambda-init", published at once as its own EMF line.
+ *    Other values, and an unset variable, record nothing.
  * 
  * Warnings for failures (invalid metrics namespace, a failed capability initialization)
  * are kept on the Opted-in path.
@@ -432,6 +504,15 @@ function writeSummaryLine() {
  * const state = initPowertools();
  * // state is { tracer: true, logger: true, metrics: true }
  * // Console: [PowertoolsInit] tracer=powertools-tracer logger=on metrics=on
+ * // With AWS_LAMBDA_INITIALIZATION_TYPE=on-demand, one ColdStart EMF line follows
+ * 
+ * @example
+ * // CACHE_DATA_POWERTOOLS_METRICS=true, AWS_LAMBDA_INITIALIZATION_TYPE=on-demand,
+ * // only @aws-lambda-powertools/metrics installed
+ * const state = initPowertools();
+ * // state is { tracer: false, logger: false, metrics: true }
+ * // Console: [PowertoolsInit] tracer=none logger=off metrics=on
+ * // Then one EMF line with "operation":"lambda-init" and "ColdStart":1
  * 
  * @example
  * // No CACHE_DATA_POWERTOOLS* variable is set (Early return, no output)
@@ -485,6 +566,9 @@ function initPowertools() {
 		}
 
 		writeSummaryLine();
+
+		// ColdStart once per on-demand execution environment, after the Summary line
+		recordColdStartAtInit();
 	} catch (error) {
 		// Never throw from initialization - log warning and continue
 		console.warn(`[WARN] PowertoolsInit.initPowertools failed: ${error?.message || "Unknown error"}`);
@@ -577,7 +661,7 @@ class TestHarness {
 	 * Get access to internal functions for testing purposes.
 	 * WARNING: This method is for testing only and should never be used in production.
 	 * 
-	 * @returns {{parseEnvFlag: Function, isCapabilityEnabled: Function, isOptedIn: Function, tryImport: Function, isValidNamespace: Function, powertoolsState: Object, resetForTesting: Function}} Object containing internal functions
+	 * @returns {{parseEnvFlag: Function, isCapabilityEnabled: Function, isOptedIn: Function, tryImport: Function, isValidNamespace: Function, isOnDemandInitialization: Function, powertoolsState: Object, resetForTesting: Function}} Object containing internal functions
 	 * @private
 	 * @example
 	 * // In tests only - DO NOT use in production
@@ -592,6 +676,7 @@ class TestHarness {
 			isOptedIn,
 			tryImport,
 			isValidNamespace,
+			isOnDemandInitialization,
 			powertoolsState,
 			/**
 			 * Reset initialization state for testing. Allows initPowertools() to run again.

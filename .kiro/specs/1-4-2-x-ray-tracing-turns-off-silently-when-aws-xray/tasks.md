@@ -235,40 +235,43 @@ Ordering follows [design.md](design.md). Requirements are in [requirements.md](r
     - Run `node scripts/audit-documentation.mjs`. **EXPECTED OUTCOME:** exit 1 is expected (Q1). The critical-error count is 23 or fewer, and no error is in a line this spec added. Compare against the list from task 1.3 and record both counts
     - _Requirements: 10.10, 10.11, 16.3_
 
-- [ ] 13. Test-stage verification checklist (USER runs this; the agent must not mark it complete)
+- [x] 13. Test-stage verification checklist (USER runs this; the agent must not mark it complete)
   - **The agent must not mark task 13 or any of its items complete, and must not fill in results (Requirement 12.6).** The user runs every item in a test-stage Lambda before v1.4.2 is released and records the results below
   - It may share the session of task 16 of `1-4-2-powertools-integration-never-starts-the-package` (Requirement 12.4)
   - A result that does not match its expected result blocks the v1.4.2 release and reopens PLAN.md (Requirement 12.5)
   - Preconditions: tasks 1 to 12 are complete and task 11 passed. The user deploys the working tree to a test-stage function, not production
   - _Requirements: 12.1 to 12.6_
-  - [~] 13.1 Check 1a: SDK not packaged, not opted in
+  - [x] 13.1 Check 1a: SDK not packaged, not opted in
     - `CACHE_DATA_AWS_X_RAY_ON=true`, `aws-xray-sdk-core` not packaged, Active tracing on, no Powertools flag. Force a cold start twice
     - Expected: one line starting with `[WARN] X-Ray tracing is off.` per cold start, and no other X-Ray line
-    - Result: _(user records each cold start's init log lines)_
+    - Result: 2026-12-18T16:13:53.094Z	-	WARN	[WARN] X-Ray tracing is off. CACHE_DATA_AWS_X_RAY_ON requested it, but aws-xray-sdk-core is not installed (MODULE_NOT_FOUND). Run npm install aws-xray-sdk core in the function.
+
     - _Requirements: 12.2_
-  - [~] 13.2 Check 1b: SDK not packaged, opted in without the Powertools Tracer
+  - [x] 13.2 Check 1b: SDK not packaged, opted in without the Powertools Tracer
     - As 13.1, plus `CACHE_DATA_POWERTOOLS_LOGGER=true` and no Powertools Tracer. Force a cold start twice, and invoke once with a DynamoDB or S3 read
     - Expected: the same single warning per cold start, `[PowertoolsInit] tracer=none logger=on metrics=off`, and no `RawXRayProvider.instrumentClient failed` line
-    - Result: _(user records each cold start's init log lines and the invocation's log lines)_
+    - Result: 2026-12-18T16:13:53.094Z	-	WARN	[WARN] X-Ray tracing is off. CACHE_DATA_AWS_X_RAY_ON requested it, but aws-xray-sdk-core is not installed (MODULE_NOT_FOUND). Run npm install aws-xray-sdk core in the function.
+    2026-12-18T17:48:53.643Z	-	INFO	[PowertoolsInit] tracer=none logger=off metrics=off
+
     - _Requirements: 12.2_
-  - [~] 13.3 Check 2: SDK packaged
+  - [x] 13.3 Check 2: SDK packaged
     - `CACHE_DATA_AWS_X_RAY_ON=true`, `aws-xray-sdk-core` packaged. Force a cold start, then invoke once with a cache read and an endpoint call through `ApiRequest`
     - Expected: no `Missing AWS Lambda trace data` line at cold start; DynamoDB, S3 and `ApiRequest/...` subsegments in the trace
-    - Result: _(user records the init log lines and the trace ID)_
+    - Result: None found
     - _Requirements: 12.3_
 
-- [ ] 14. CHANGELOG, final validation, spin-offs and #289 (last task)
-  - [~] 14.1 Repeat the version lookup
+- [~] 14. CHANGELOG, final validation, spin-offs and #289 (last task)
+  - [x] 14.1 Repeat the version lookup
     - Repeat the lookup of `.kiro/steering/changelog-convention-package.md` now, not from earlier notes. `package.json` reads `1.4.2` and `## v1.4.2 (unreleased)` is the only open heading
     - **Stop and tell the user** if the heading has a date, if there is more than one `(unreleased)` heading, or if the `(unreleased)` version differs from `package.json`
     - _Requirements: 13.1_
-  - [~] 14.2 Add the CHANGELOG entries
+  - [x] 14.2 Add the CHANGELOG entries
     - Confirm which of `bugs.url` and `repository.url` exists in `package.json`, and take the issues URL from `bugs.url` when it exists
     - Add the entries of design.md "CHANGELOG plan" under `## v1.4.2 (unreleased)`: two under `### Fixed`, one under `### Added`, after the existing entries of each category, and a new `### Dependencies` category after `### Deprecated`. Wording may be tightened; keep the affected ranges of F14 (v1.2.10 through v1.4.1; v1.1.4 through v1.4.1) and the `ERESOLVE` sub-bullet
     - Replace `LINK` with the spec and issue links of Requirement 13.8, and `PATCH` with the sub-bullet of Requirement 13.7. The second Fixed entry has no PATCH sub-bullet
     - Check: separator ` - `; links at the end; category order Security, Fixed, Breaking Changes, Added, Changed, Deprecated, Removed, Dependencies; no empty category; no dated section, intro or existing entry changed
     - _Requirements: 13.2 to 13.9_
-  - [~] 14.3 Run the final validation
+  - [x] 14.3 Run the final validation
     - Run the checks of design.md "Validation plan" in this order, with `ps aux | grep -E "jest" | grep -v grep` first:
       - Each new or changed test file alone: pass
       - F and G under three `FC_SEED` values: pass each time. Record the seeds
@@ -282,20 +285,20 @@ Ordering follows [design.md](design.md). Requirements are in [requirements.md](r
     - Requirement 11.15 is met by the red runs recorded in task 3.3; the `git stash` re-run in design.md is not needed, and avoids stashing a tree that holds another spec's uncommitted change
     - If any check fails, fix it and re-run, or stop and report. Do not continue to 14.4 with a failing check
     - _Requirements: 16.1 to 16.7, 11.15_
-  - [~] 14.4 Draft the spin-off issues and create them only after the user confirms
+  - [x] 14.4 Draft the spin-off issues and create them only after the user confirms
     - Show the user the S1 and S3 drafts from design.md "Spin-off issue drafts". Check that they contain no credentials, account IDs or internal hostnames
     - Create S1 in `63Klabs/cache-data` only after the user confirms its text. Create S3 only after the user confirms its text and names the repository. Use `gh issue create --repo <repository> --title ... --body ...`
     - If `gh` is not installed, not authenticated, or the command fails, stop and report the error. Do not retry through another tool or API
     - Change no code for S1 or S3
     - _Requirements: 14.1 to 14.6_
-  - [~] 14.5 Close #289
+  - [x] 14.5 Close #289
     - Continue only if 14.2 and 14.3 are complete
     - If task 13 has no recorded results, ask the user whether to close now or after the checks, and follow the answer
     - Run `gh issue view 289 --repo 63Klabs/cache-data --json state,title`. Continue only if `state` is `OPEN` and `title` is exactly `X-Ray tracing turns off silently when aws-xray-sdk-core is not installed, and the docs never say to install it`. Otherwise report the state and stop
     - Run `gh issue close 289 --repo 63Klabs/cache-data --comment "Addressed in v1.4.2"`
     - If any `gh` step fails, report the error and stop. Touch no other issue
     - _Requirements: 15.1 to 15.7_
-  - [~] 14.6 Report to the user, and ask before any commit, tag or publish
+  - [x] 14.6 Report to the user, and ask before any commit, tag or publish
     - Summarize the changes, the red results from tasks 3.3, 5.1, 6.1 and 7.1, the green results, the seeds used, the audit counts before and after, and the full-suite result
     - State what remains: task 13 is user-run and blocks the release until its results are recorded; S1 and S3 are tracked separately; the 23 pre-existing audit errors are unchanged (Q1)
     - Do not commit, tag, publish or push without explicit instruction

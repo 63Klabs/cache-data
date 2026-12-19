@@ -11,6 +11,8 @@ To use it:
 1. Make the Powertools packages available to the function ([Installation](#installation)).
 2. Set `CACHE_DATA_POWERTOOLS` to `true` ([Quick start](#quick-start)).
 
+To turn it off, remove the variable or set `CACHE_DATA_POWERTOOLS` to `false`, then deploy. To turn on or off one capability at a time, see [Configuration](#configuration). To find the logs, metrics, and traces it produces, see [Where to find logs, metrics, and traces](#where-to-find-logs-metrics-and-traces).
+
 > **Upgrading from v1.3.15 through v1.4.1**: In those versions the integration did not start, even though earlier versions of this page said it did. Functions that had the packages or the layer installed ran without it. v1.4.2 does not turn it on for them. Set `CACHE_DATA_POWERTOOLS` to turn it on. See [#278](https://github.com/63Klabs/cache-data/issues/278).
 
 ## Installation
@@ -187,6 +189,36 @@ Environment:
     CACHE_DATA_POWERTOOLS: "false"
 ```
 
+## Where to find logs, metrics, and traces
+
+The integration writes to the services the function already uses. It creates no AWS resources.
+
+| Output | Where to find it |
+|--------|------------------|
+| Start-up line and `[PowertoolsInit]` warnings | CloudWatch Logs, in the function's log group, in the log stream of each cold start. The log group is `/aws/lambda/<function-name>` unless the function's logging configuration names another one |
+| Structured log entries | The same log group. Each `DebugAndLog` entry is one JSON line ([Structured logging](#structured-logging)) |
+| EMF metric documents | The same log group. Each is one JSON line with an `_aws` key |
+| Metrics | CloudWatch console, **Metrics**, **All metrics**, under the custom namespace. The namespace is `POWERTOOLS_METRICS_NAMESPACE`, or the service name when that is unset. The service name is `POWERTOOLS_SERVICE_NAME`, or `@63klabs/cache-data` when that is unset. Choose the dimension set with `service` and `operation` ([Emitted metrics](#emitted-metrics)) |
+| Traces | AWS X-Ray, opened from the CloudWatch console (trace map and traces). The `cache-read`, `cache-write`, and `endpoint-request` subsegments appear inside the function's trace. The function needs active tracing (`Tracing: Active`) ([Enhanced tracing](#enhanced-tracing)) |
+
+To find the lines in the log group, open **Logs Insights** in the CloudWatch console, select the log group, and run one of these queries.
+
+Start-up lines and warnings:
+
+```text
+fields @timestamp, @message
+| filter @message like /\[PowertoolsInit\]/
+| sort @timestamp desc
+```
+
+EMF metric documents:
+
+```text
+fields @timestamp, @message
+| filter @message like /"_aws"/
+| sort @timestamp desc
+```
+
 ## Structured logging
 
 When the function is opted in and `@aws-lambda-powertools/logger` is available, the output of `DebugAndLog` becomes structured JSON.
@@ -319,10 +351,6 @@ On a function that is opted in, exactly one tracing provider is selected when th
 
 **A function that is not opted in.** No provider is selected and the package creates no `cache-read`, `cache-write` or `endpoint-request` subsegments. `CacheData_AWSXRayOn` works as it did in v1.4.1 and earlier.
 
-> **TASK-17-PLACEHOLDER R1**: Replace this note with the R1 result from the test-stage verification (task 16.2): the measured number of subsegments per outbound HTTPS call when `CacheData_AWSXRayOn` and `CACHE_DATA_POWERTOOLS` are both on. Claim that the two settings do not duplicate subsegments only if R1 confirms it. If R1 shows duplicate subsegments, advise using either `CacheData_AWSXRayOn` or the Powertools Tracer, not both.
-
-> **TASK-17-PLACEHOLDER R2**: If the R2 result (task 16.3) shows that `cache-read` subsegments of parallel reads are mis-nested, replace this note with a known-limitation note that links [#281](https://github.com/63Klabs/cache-data/issues/281). If R2 shows correct nesting, delete this note and add nothing.
-
 ### Trace data
 
 The X-Ray SDK records the host and path of the URLs it captures and strips the query string. If your paths carry IDs (for example `/users/12345/orders`), those IDs reach X-Ray. Keep sensitive values in the query string or the request body, not in the path, or turn tracing off.
@@ -343,7 +371,22 @@ All metrics use the `service` and `operation` dimensions.
 | WriteLatency | Milliseconds | Every cache write | cache-write |
 | EndpointLatency | Milliseconds | Every endpoint request | endpoint-request |
 | EndpointError | Count | Endpoint returns status >= 400 | endpoint-request |
-| ColdStart | Count | First endpoint request of a Lambda instance | endpoint-request |
+| ColdStart | Count | Once per on-demand execution environment, when the package loads during Init | lambda-init |
+
+#### When ColdStart is emitted
+
+`ColdStart` is emitted once by each on-demand execution environment, when the package loads in the Lambda Init phase, whatever the handler does. It does not depend on endpoint requests. The `endpoint-request` value is used only by `EndpointLatency` and `EndpointError`.
+
+Require the package at module scope, as the [Lambda optimization guide](../../lambda-optimization/README.md) advises. If the package is required inside the handler, the data point is written during the first invocation instead.
+
+Lambda sets the `AWS_LAMBDA_INITIALIZATION_TYPE` environment variable, and its value decides whether the metric is emitted. Only `on-demand` emits it. Environments initialized for provisioned concurrency (`provisioned-concurrency`) or SnapStart (`snap-start`), environments with any other value, and runs outside Lambda, where the variable is not set, emit no `ColdStart`. With provisioned concurrency, requests that spill over to on-demand environments do emit it.
+
+The data point carries the time of the Init phase, not the time of the first invocation. For on-demand environments the gap is usually small.
+
+Two edge cases add to the count:
+
+- Lambda can initialize an on-demand environment ahead of a request and never invoke it.
+- When Init times out, Lambda retries it at the first invocation, which loads the package again.
 
 ### Cost
 
@@ -351,16 +394,18 @@ All metrics use the `service` and `operation` dimensions.
 - **Custom metrics.** CloudWatch bills each distinct combination of metric name and dimension values as a custom metric. See the current CloudWatch pricing for custom metrics.
 - **Turning metrics off.** Set `CACHE_DATA_POWERTOOLS_METRICS=false` to keep logging and tracing on without metrics.
 
-> **TASK-17-PLACEHOLDER R3 (metrics)**: Add the R3 observations from task 16.4: the number of EMF documents written per invocation and the custom metrics that appeared in CloudWatch. Give no prices.
-
 ### Viewing metrics in CloudWatch
 
-Metrics appear in CloudWatch under the namespace you configure (default: your service name). Filter by the `operation` dimension to compare cache and endpoint performance:
+Metrics appear in CloudWatch under the namespace you configure (default: your service name). Filter by the `operation` dimension to compare cache and endpoint performance. The `operation` values are `cache-read`, `cache-write`, `endpoint-request` and `lambda-init`. For example:
 
 ```text
 Namespace: MyApplication
 Dimensions: service = my-service, operation = cache-read
 Metrics: CacheHit, CacheMiss, ReadLatency
+
+Namespace: MyApplication
+Dimensions: service = my-service, operation = lambda-init
+Metrics: ColdStart
 ```
 
 ### Automatic flush
@@ -386,6 +431,8 @@ A flush with no stored metrics writes nothing.
 If your function already creates its own Powertools `Logger` or `Tracer`, opting in adds a second `Logger` and a second `Tracer` created by @63klabs/cache-data. Both write to the same log stream and the same trace.
 
 Set `POWERTOOLS_SERVICE_NAME` on the function so that both loggers, both tracers, and the metrics use the same service name. Without it, the entries written by this package use the service name `@63klabs/cache-data`.
+
+If your function records its own `ColdStart` metric with Powertools `Metrics`, for example with `captureColdStartMetric()`, that series is separate from this package's. The package's `ColdStart` has the `operation` dimension `lambda-init`, and the Powertools one does not, so the two never land in the same series even with the same namespace and service. Both count the same cold starts, so do not add them together as one count.
 
 ## Stages and rollback
 
@@ -434,8 +481,6 @@ Examples, with all three Powertools packages installed:
 | `CACHE_DATA_POWERTOOLS_METRICS=true`, `CacheData_AWSXRayOn=true` | `{ tracer: false, logger: false, metrics: true }` | `[PowertoolsInit] tracer=raw-xray logger=off metrics=on` (`tracer=none` and one X-Ray warning when `aws-xray-sdk-core` cannot be loaded) |
 
 Opted-in functions can also write `[PowertoolsInit]` warnings when something fails to start, such as an invalid `POWERTOOLS_METRICS_NAMESPACE`, and the Logger warning described in [Log level](#log-level).
-
-> **TASK-17-PLACEHOLDER R3 (init output)**: Add the R3 observations from task 16.4: the lines written at init in the test-stage function, including the start-up line and any Powertools warning.
 
 ## CloudFormation example
 
@@ -518,6 +563,7 @@ This is the Powertools warning described in [Warning line at cold start when ALC
 - Check that `CACHE_DATA_POWERTOOLS_METRICS` is not set to `false`
 - Ensure `POWERTOOLS_METRICS_NAMESPACE` is a valid CloudWatch namespace (1-256 characters: letters, digits, hyphens, underscores, periods, slashes, or `@`)
 - Confirm `Response.finalize()` or `tools.flushMetrics()` is called at the end of your handler
+- `ColdStart` appears only for on-demand execution environments, once per environment, at Init. Provisioned-concurrency and SnapStart environments and local runs emit none
 
 ## Related documentation
 
