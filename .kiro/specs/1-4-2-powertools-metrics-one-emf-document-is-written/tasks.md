@@ -374,7 +374,7 @@ Ordering follows [design.md](design.md). This spec gives `MetricsHelper` one Pow
     - If a check fails, stop and report it; do not start task 13
     - _Requirements: 14.7_
 
-- [ ] 13. Live-function verification (the TESTER runs it; the agent must not mark task 13 complete)
+- [x] 13. Live-function verification (the TESTER runs it; the agent must not mark task 13 complete)
   - **The agent must not mark task 13 or item 13.2 complete, must not run `scripts/verify-metrics-batching.mjs` except with `--dry-run` or `--help`, must not run `--cleanup`, must not call any `aws` command, and must not write in a Results block, the Summary of results table, the Setup results block or the Status line of [VERIFICATION.md](VERIFICATION.md) (Requirements 13.23 and 13.24).** Tasks 14 and 15 wait on item 13.2
   - Preconditions: tasks 1 to 12 are complete and task 12.6 passed
   - _Requirements: 13.1 to 13.26_
@@ -382,46 +382,46 @@ Ordering follows [design.md](design.md). This spec gives `MetricsHelper` one Pow
     - Tell the user that the Implementation and the automation are ready for the Tester. Give the command `node scripts/verify-metrics-batching.mjs --region <region> --yes`, the path to VERIFICATION.md, the expected duration of 25 to 45 minutes, and the cost note
     - The agent may mark this item complete after telling the user
     - _Requirements: 13.5, 13.24_
-  - [~] 13.2 TESTER: run the command and record the results (the agent must not mark this item complete)
+  - [x] 13.2 TESTER: run the command and record the results (the agent must not mark this item complete)
     - The Tester follows "How to run" in [VERIFICATION.md](VERIFICATION.md) in an AWS account that is not production
     - The Tester pastes the "Summary rows" block of the report into the Summary of results table, the "Setup results" block into the Setup results block, each condition's raw outputs into its Results block, and sets the Status line
     - If the script stops midway, the Tester runs `node scripts/verify-metrics-batching.mjs --cleanup <runId> --region <region>`
     - _Requirements: 13.1, 13.3 to 13.5, 13.12, 13.20, 13.24_
 
-- [ ] 14. Check the recorded verification results (before the Final Task)
+- [x] 14. Check the recorded verification results (before the Final Task)
   - _Requirements: 13.25, 13.26_
-  - [~] 14.1 Read the Summary of results table of VERIFICATION.md
+  - [x] 14.1 Read the Summary of results table of VERIFICATION.md
     - If any of M1 to M6 has no result recorded by the Tester, stop and ask the user. Do not guess a result, and do not start task 15
     - _Requirements: 13.25_
-  - [~] 14.2 Act on a failed condition
+  - [x] 14.2 Act on a failed condition
     - If M6 failed: tell the user that the v1.4.2 release is blocked and that PLAN.md must be reopened, because the failure affects functions that are not opted in. Do not start task 15
     - If any of M1 to M5 failed: report the recorded result to the user, stop, and do not change the Implementation until the user decides what to do
     - If M1 to M6 all passed, continue to task 15
     - _Requirements: 13.26_
 
-- [ ] 15. Update CHANGELOG.md (Final Task)
+- [x] 15. Update CHANGELOG.md (Final Task)
   - _Requirements: 10.1 to 10.6_
-  - [~] 15.1 Repeat the version lookup
+  - [x] 15.1 Repeat the version lookup
     - Read `version` from `package.json` and find the heading that starts with `## v<version> ` in `CHANGELOG.md`, following `.kiro/steering/changelog-convention-package.md`. Do not reuse the result of task 1.2
     - Stop and ask the user if `package.json` is not `1.4.2`, if `## v1.4.2` has a date, if there is more than one `(unreleased)` heading, or if the `(unreleased)` version differs from `package.json`
     - _Requirements: 10.1_
-  - [~] 15.2 Confirm the spec link target and the issue URL
+  - [x] 15.2 Confirm the spec link target and the issue URL
     - `ls .kiro/specs/1-4-2-powertools-metrics-one-emf-document-is-written/` succeeds
     - `bugs.url` in `package.json` is `https://github.com/63klabs/cache-data/issues`
     - _Requirements: 10.5_
-  - [~] 15.3 Add the two entries in `## v1.4.2 (unreleased)`
+  - [x] 15.3 Add the two entries in `## v1.4.2 (unreleased)`
     - Run `git diff CHANGELOG.md` first
     - Under `### Changed`, insert the "Powertools metrics are written once per operation per flush" entry of design.md "CHANGELOG plan", with its PATCH sub-bullet, after the entry that starts `**An unset \`CACHE_DATA_POWERTOOLS*\` variable means off**` and its sub-bullets
     - Under `### Fixed`, insert the "A 256-character metrics namespace turns metrics off" entry, with its PATCH sub-bullet, after the entry that starts `**\`ColdStart\` metric is recorded once per on-demand execution environment**` and its sub-bullet
     - If either anchor entry is missing, stop and ask the user where to put the entry. Do not create a category heading unless the user agrees, and write no intro text
     - Each entry ends with `[Spec: 1-4-2-powertools-metrics-one-emf-document-is-written](.kiro/specs/1-4-2-powertools-metrics-one-emf-document-is-written/) addresses [#282](https://github.com/63klabs/cache-data/issues/282)`. The separator after the bold title is ` - `
     - _Requirements: 10.2 to 10.5_
-  - [~] 15.4 Review the CHANGELOG diff
+  - [x] 15.4 Review the CHANGELOG diff
     - Compare `git diff CHANGELOG.md` with `/tmp/metrics-282-changelog-before.diff`. **EXPECTED OUTCOME:** every hunk of the saved diff is still present, and the only new changes are the two entries. No dated section, no other entry and no intro text changed
     - Run `test/config/node-support-changelog-structure-tests.jest.mjs` alone and `test/documentation/` as a directory with the direct Jest command. **EXPECTED OUTCOME:** both pass
     - Run the "Before finishing" checklist of `changelog-convention-package.md`
     - _Requirements: 10.6, 14.3_
-  - [~] 15.5 Final check
+  - [x] 15.5 Final check
     - Run `git status --short`. **EXPECTED OUTCOME:** this spec's changes only in the paths of Requirement 14.7, now including `CHANGELOG.md`
     - Run `ps aux | grep -E "jest" | grep -v grep`. **EXPECTED OUTCOME:** nothing
     - Report the results to the user, including the seeds of task 12.3, the counts of task 12.6, the VERIFICATION.md results and any pre-existing failure. Do not commit

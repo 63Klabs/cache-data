@@ -1,6 +1,6 @@
 # Live-function verification: one EMF document is written per operation per flush
 
-> **Status**: Failed
+> **Status**: Passed
 > **Plan**: [PLAN.md](PLAN.md), decisions D1 to D7, runtime checks V1 and V2, Section 6.5
 > **When to run**: after the implementation tasks for this spec are complete and the automated tests pass, and before the v1.4.2 release
 > **Who runs it**: the tester, with the one command in [How to run](#how-to-run), in an AWS account that is not production. The script creates its own throwaway function, so no existing function is used or changed. It creates no DynamoDB table and no S3 bucket.
@@ -13,12 +13,12 @@
 
 | Condition | What it checks | Required | Result |
 |-----------|----------------|----------|--------|
-| [M1](#m1-flush-on-every-invocation) | One EMF document per operation per flush after the first flush, no metric lost | Yes | Pass (script run 5617938d, 2026-12-21) |
-| [M2](#m2-handler-never-flushes) | One EMF document per record call when the handler never flushes, no metric lost | Yes | Pass (script run 5617938d, 2026-12-21) |
-| [M3](#m3-flush-skipped-on-one-invocation) | A skipped flush writes nothing, and its values appear in the next flush | Yes | Pass (script run 5617938d, 2026-12-21) |
-| [M4](#m4-coldstart-is-unchanged) | One `ColdStart` document at Init per new environment, none after the first `START` | Yes | Pass (script run 5617938d, 2026-12-21) |
-| [M5](#m5-opted-in-with-metrics-turned-off) | No EMF document when metrics are turned off | Yes | Fail (script run 5617938d, 2026-12-21) |
-| [M6](#m6-not-opted-in) | No Powertools output when the function is not opted in | Yes | Pass (script run 5617938d, 2026-12-21) |
+| [M1](#m1-flush-on-every-invocation) | One EMF document per operation per flush after the first flush, no metric lost | Yes | Pass (script run 69c7c307, 2026-12-21) |
+| [M2](#m2-handler-never-flushes) | One EMF document per record call when the handler never flushes, no metric lost | Yes | Pass (script run 69c7c307, 2026-12-21) |
+| [M3](#m3-flush-skipped-on-one-invocation) | A skipped flush writes nothing, and its values appear in the next flush | Yes | Pass (script run 69c7c307, 2026-12-21) |
+| [M4](#m4-coldstart-is-unchanged) | One `ColdStart` document at Init per new environment, none after the first `START` | Yes | Pass (script run 69c7c307, 2026-12-21) |
+| [M5](#m5-opted-in-with-metrics-turned-off) | No EMF document when metrics are turned off | Yes | Pass (script run 69c7c307, 2026-12-21) |
+| [M6](#m6-not-opted-in) | No Powertools output when the function is not opted in | Yes | Pass (script run 69c7c307, 2026-12-21) |
 
 ## How to run
 
@@ -266,71 +266,21 @@ filter @message like /No application metrics to publish/
 
 ### Setup results
 
-**Tester:**
+**Tester:** Chad Kluck
 
 **Date (UTC):** 2026-12-21
 
 ```text
-Commit (git rev-parse --short HEAD): 32b4170
-Working tree clean (git status --short output, or "clean"): M docs/features/tools/powertools-integration.md
- M scripts/README.md
- M scripts/lib/verify-coldstart/evaluators.mjs
- M scripts/lib/verify-coldstart/metrics.mjs
- M scripts/lib/verify-coldstart/options.mjs
- M scripts/lib/verify-coldstart/plan.mjs
- M scripts/lib/verify-coldstart/report.mjs
- M scripts/lib/verify-coldstart/resources.mjs
-RM scripts/lib/verify-coldstart/aws-cli.mjs -> scripts/lib/verify-live/aws-cli.mjs
-RM scripts/lib/verify-coldstart/build.mjs -> scripts/lib/verify-live/build.mjs
-RM scripts/lib/verify-coldstart/log-analysis.mjs -> scripts/lib/verify-live/log-analysis.mjs
-RM scripts/lib/verify-coldstart/logs.mjs -> scripts/lib/verify-live/logs.mjs
-RM scripts/lib/verify-coldstart/poll.mjs -> scripts/lib/verify-live/poll.mjs
-RM scripts/lib/verify-coldstart/process-runner.mjs -> scripts/lib/verify-live/process-runner.mjs
-RM scripts/lib/verify-coldstart/runner.mjs -> scripts/lib/verify-live/runner.mjs
-RM scripts/lib/verify-coldstart/zip.mjs -> scripts/lib/verify-live/zip.mjs
- M scripts/verify-coldstart.mjs
- M src/lib/tools/PowertoolsInit.js
- M src/lib/utils/MetricsHelper.js
- M test/powertools/fixtures/powertools-load-child.cjs
- M test/powertools/helpers/env-helper.mjs
- M test/powertools/integration/full-powertools-integration-tests.jest.mjs
- M test/powertools/integration/powertools-module-load-integration-tests.jest.mjs
- M test/powertools/property/cache-hit-miss-exclusivity-property-tests.jest.mjs
- M test/powertools/property/endpoint-error-metric-property-tests.jest.mjs
- M test/powertools/property/latency-metric-accuracy-property-tests.jest.mjs
- M test/powertools/property/namespace-validation-property-tests.jest.mjs
- M test/powertools/property/operation-dimension-property-tests.jest.mjs
- M test/powertools/unit/metrics-helper-tests.jest.mjs
- M test/scripts/verify-coldstart/build-and-cli-args-tests.jest.mjs
- M test/scripts/verify-coldstart/resources-and-report-tests.jest.mjs
- M test/scripts/verify-coldstart/support-modules-tests.jest.mjs
- M types/lib/tools/index.d.ts
-?? .kiro/specs/1-4-2-powertools-metrics-one-emf-document-is-written/
-?? scripts/lib/verify-coldstart/steps.mjs
-?? scripts/lib/verify-coldstart/suite.mjs
-?? scripts/lib/verify-live/cli.mjs
-?? scripts/lib/verify-live/metrics.mjs
-?? scripts/lib/verify-live/options.mjs
-?? scripts/lib/verify-live/plan.mjs
-?? scripts/lib/verify-live/report.mjs
-?? scripts/lib/verify-live/resources.mjs
-?? scripts/lib/verify-live/suite.mjs
-?? scripts/lib/verify-metrics-batching/
-?? scripts/verify-metrics-batching.mjs
-?? test/powertools/helpers/emf-capture.mjs
-?? test/powertools/property/metrics-batching-property-tests.jest.mjs
-?? test/powertools/unit/metrics-batching-unit-tests.jest.mjs
-?? test/powertools/unit/namespace-limit-unit-tests.jest.mjs
-?? test/scripts/verify-live/
-?? test/scripts/verify-metrics-batching/
+Commit (git rev-parse --short HEAD): ac77356
+Working tree clean (git status --short output, or "clean"): clean
 NAMESPACE_MAX_LENGTH = 255 lines in the installed MetricsHelper.js (expected 1): 1
 Batching fix check of the installed package (expected pass), documents per step: 1,0,0,0,1 (pass)
 Installed @aws-lambda-powertools/metrics version: 2.37.0
-npm ls @aws-lambda-powertools/metrics: cachedata-verify-metrics-function@1.0.0 /tmp/cachedata-verify-metrics-f0ZRO5/function
+npm ls @aws-lambda-powertools/metrics: cachedata-verify-metrics-function@1.0.0 /tmp/cachedata-verify-metrics-81jGkG/function
 ├─┬ @63klabs/cache-data@1.4.2
 │ └── @aws-lambda-powertools/metrics@2.37.0 deduped
 └── @aws-lambda-powertools/metrics@2.37.0
-Function name: cachedata-verify-metrics-5617938d (deleted at the end of the run)
+Function name: cachedata-verify-metrics-69c7c307 (deleted at the end of the run)
 Region: us-east-2
 Runtime: nodejs22.x
 Architecture: x86_64
@@ -366,7 +316,7 @@ Log format: Text
 
 ### Results
 
-**Start time (UTC):** 2026-12-21T20:41:14.126Z
+**Start time (UTC):** 2026-12-21T22:11:32.117Z
 
 **Result:** Pass
 
@@ -416,7 +366,7 @@ Responses from the invocations:
       "original",
       "original"
     ],
-    "requestId": "8b1749ca-6448-4f69-9581-0d4712cb35d4"
+    "requestId": "2ed422ae-1f54-48f3-989b-b33b44ceccd2"
   },
   {
     "run": "m1",
@@ -448,7 +398,7 @@ Responses from the invocations:
       "original",
       "original"
     ],
-    "requestId": "8b814383-efe2-45bd-9df1-2a0f6a1534a1"
+    "requestId": "6b446ec9-de4f-4787-8cbe-d3091f84873c"
   },
   {
     "run": "m1",
@@ -480,7 +430,7 @@ Responses from the invocations:
       "original",
       "original"
     ],
-    "requestId": "03e3c398-2f81-409a-b514-528656bb3e65"
+    "requestId": "2e1ed780-b658-4cfe-8311-cd6933710eb5"
   },
   {
     "run": "m1",
@@ -512,7 +462,7 @@ Responses from the invocations:
       "original",
       "original"
     ],
-    "requestId": "11a26e5f-04f0-4d3d-b5cd-cbf187b56019"
+    "requestId": "13752a73-6916-4659-9431-c8947c4f5206"
   }
 ]
 ```
@@ -520,42 +470,42 @@ Responses from the invocations:
 Per-invocation table (request id, stream, position, flushed, documents and value counts per operation):
 
 ```text
-request 8b1749ca-6448-4f69-9581-0d4712cb35d4 | stream 2026/12/21/[$LATEST]d27de3ba81d846d29afa757fba0530df position 1 | flushed true | cache-read: 3 document(s) [CacheMiss=3,CacheHit=0,ReadLatency=3]; cache-write: 3 document(s) [WriteLatency=3]; endpoint-request: 5 document(s) [EndpointLatency=5,EndpointError=1]
-request 8b814383-efe2-45bd-9df1-2a0f6a1534a1 | stream 2026/12/21/[$LATEST]d27de3ba81d846d29afa757fba0530df position 2 | flushed true | cache-read: 1 document(s) [CacheMiss=3,CacheHit=0,ReadLatency=3]; cache-write: 1 document(s) [WriteLatency=3]; endpoint-request: 1 document(s) [EndpointLatency=5,EndpointError=1]
-request 03e3c398-2f81-409a-b514-528656bb3e65 | stream 2026/12/21/[$LATEST]d27de3ba81d846d29afa757fba0530df position 3 | flushed true | cache-read: 1 document(s) [CacheMiss=3,CacheHit=0,ReadLatency=3]; cache-write: 1 document(s) [WriteLatency=3]; endpoint-request: 1 document(s) [EndpointLatency=5,EndpointError=1]
-request 11a26e5f-04f0-4d3d-b5cd-cbf187b56019 | stream 2026/12/21/[$LATEST]d27de3ba81d846d29afa757fba0530df position 4 | flushed true | cache-read: 1 document(s) [CacheMiss=3,CacheHit=0,ReadLatency=3]; cache-write: 1 document(s) [WriteLatency=3]; endpoint-request: 1 document(s) [EndpointLatency=5,EndpointError=1]
+request 2ed422ae-1f54-48f3-989b-b33b44ceccd2 | stream 2026/12/21/[$LATEST]a4813f5234d94208b68251ad8031b096 position 1 | flushed true | cache-read: 3 document(s) [CacheMiss=3,CacheHit=0,ReadLatency=3]; cache-write: 3 document(s) [WriteLatency=3]; endpoint-request: 5 document(s) [EndpointLatency=5,EndpointError=1]
+request 6b446ec9-de4f-4787-8cbe-d3091f84873c | stream 2026/12/21/[$LATEST]a4813f5234d94208b68251ad8031b096 position 2 | flushed true | cache-read: 1 document(s) [CacheMiss=3,CacheHit=0,ReadLatency=3]; cache-write: 1 document(s) [WriteLatency=3]; endpoint-request: 1 document(s) [EndpointLatency=5,EndpointError=1]
+request 2e1ed780-b658-4cfe-8311-cd6933710eb5 | stream 2026/12/21/[$LATEST]a4813f5234d94208b68251ad8031b096 position 3 | flushed true | cache-read: 1 document(s) [CacheMiss=3,CacheHit=0,ReadLatency=3]; cache-write: 1 document(s) [WriteLatency=3]; endpoint-request: 1 document(s) [EndpointLatency=5,EndpointError=1]
+request 13752a73-6916-4659-9431-c8947c4f5206 | stream 2026/12/21/[$LATEST]a4813f5234d94208b68251ad8031b096 position 4 | flushed true | cache-read: 1 document(s) [CacheMiss=3,CacheHit=0,ReadLatency=3]; cache-write: 1 document(s) [WriteLatency=3]; endpoint-request: 1 document(s) [EndpointLatency=5,EndpointError=1]
 ```
 
 EMF lines of each invocation:
 
 ```text
-request 8b1749ca-6448-4f69-9581-0d4712cb35d4 (stream 2026/12/21/[$LATEST]d27de3ba81d846d29afa757fba0530df, position 1), 11 EMF line(s)
-{"_aws":{"Timestamp":1797885681779,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m1","operation":"cache-read","CacheMiss":1,"ReadLatency":669}
-{"_aws":{"Timestamp":1797885681861,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m1","operation":"endpoint-request","EndpointLatency":68}
-{"_aws":{"Timestamp":1797885681892,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m1","operation":"cache-write","WriteLatency":21}
-{"_aws":{"Timestamp":1797885681914,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m1","operation":"cache-read","CacheMiss":1,"ReadLatency":20}
-{"_aws":{"Timestamp":1797885681931,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m1","operation":"endpoint-request","EndpointLatency":16}
-{"_aws":{"Timestamp":1797885681941,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m1","operation":"cache-write","WriteLatency":10}
-{"_aws":{"Timestamp":1797885681972,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m1","operation":"cache-read","CacheMiss":1,"ReadLatency":30}
-{"_aws":{"Timestamp":1797885681989,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m1","operation":"endpoint-request","EndpointLatency":16}
-{"_aws":{"Timestamp":1797885682035,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m1","operation":"cache-write","WriteLatency":46}
-{"_aws":{"Timestamp":1797885682073,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m1","operation":"endpoint-request","EndpointLatency":38}
-{"_aws":{"Timestamp":1797885682181,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"},{"Name":"EndpointError","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-5617938d-m1","operation":"endpoint-request","EndpointLatency":108,"EndpointError":1}
+request 2ed422ae-1f54-48f3-989b-b33b44ceccd2 (stream 2026/12/21/[$LATEST]a4813f5234d94208b68251ad8031b096, position 1), 11 EMF line(s)
+{"_aws":{"Timestamp":1797891100255,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m1","operation":"cache-read","CacheMiss":1,"ReadLatency":677}
+{"_aws":{"Timestamp":1797891100320,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m1","operation":"endpoint-request","EndpointLatency":64}
+{"_aws":{"Timestamp":1797891100343,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m1","operation":"cache-write","WriteLatency":21}
+{"_aws":{"Timestamp":1797891100375,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m1","operation":"cache-read","CacheMiss":1,"ReadLatency":30}
+{"_aws":{"Timestamp":1797891100391,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m1","operation":"endpoint-request","EndpointLatency":16}
+{"_aws":{"Timestamp":1797891100401,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m1","operation":"cache-write","WriteLatency":9}
+{"_aws":{"Timestamp":1797891100415,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m1","operation":"cache-read","CacheMiss":1,"ReadLatency":13}
+{"_aws":{"Timestamp":1797891100433,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m1","operation":"endpoint-request","EndpointLatency":18}
+{"_aws":{"Timestamp":1797891100455,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m1","operation":"cache-write","WriteLatency":21}
+{"_aws":{"Timestamp":1797891100494,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m1","operation":"endpoint-request","EndpointLatency":38}
+{"_aws":{"Timestamp":1797891100594,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"},{"Name":"EndpointError","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-69c7c307-m1","operation":"endpoint-request","EndpointLatency":100,"EndpointError":1}
 
-request 8b814383-efe2-45bd-9df1-2a0f6a1534a1 (stream 2026/12/21/[$LATEST]d27de3ba81d846d29afa757fba0530df, position 2), 3 EMF line(s)
-{"_aws":{"Timestamp":1797885682958,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m1","operation":"cache-read","CacheMiss":[1,1,1],"ReadLatency":[10,22,11]}
-{"_aws":{"Timestamp":1797885682958,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m1","operation":"cache-write","WriteLatency":[9,10,8]}
-{"_aws":{"Timestamp":1797885682958,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"},{"Name":"EndpointError","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-5617938d-m1","operation":"endpoint-request","EndpointLatency":[16,16,20,19,17],"EndpointError":1}
+request 6b446ec9-de4f-4787-8cbe-d3091f84873c (stream 2026/12/21/[$LATEST]a4813f5234d94208b68251ad8031b096, position 2), 3 EMF line(s)
+{"_aws":{"Timestamp":1797891101469,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m1","operation":"cache-read","CacheMiss":[1,1,1],"ReadLatency":[9,28,8]}
+{"_aws":{"Timestamp":1797891101469,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m1","operation":"cache-write","WriteLatency":[10,8,8]}
+{"_aws":{"Timestamp":1797891101469,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"},{"Name":"EndpointError","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-69c7c307-m1","operation":"endpoint-request","EndpointLatency":[15,16,16,16,43],"EndpointError":1}
 
-request 03e3c398-2f81-409a-b514-528656bb3e65 (stream 2026/12/21/[$LATEST]d27de3ba81d846d29afa757fba0530df, position 3), 3 EMF line(s)
-{"_aws":{"Timestamp":1797885683724,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m1","operation":"cache-read","CacheMiss":[1,1,1],"ReadLatency":[8,20,9]}
-{"_aws":{"Timestamp":1797885683724,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m1","operation":"cache-write","WriteLatency":[9,9,9]}
-{"_aws":{"Timestamp":1797885683724,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"},{"Name":"EndpointError","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-5617938d-m1","operation":"endpoint-request","EndpointLatency":[15,15,15,15,17],"EndpointError":1}
+request 2e1ed780-b658-4cfe-8311-cd6933710eb5 (stream 2026/12/21/[$LATEST]a4813f5234d94208b68251ad8031b096, position 3), 3 EMF line(s)
+{"_aws":{"Timestamp":1797891102281,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m1","operation":"cache-read","CacheMiss":[1,1,1],"ReadLatency":[8,12,8]}
+{"_aws":{"Timestamp":1797891102282,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m1","operation":"cache-write","WriteLatency":[14,9,8]}
+{"_aws":{"Timestamp":1797891102282,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"},{"Name":"EndpointError","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-69c7c307-m1","operation":"endpoint-request","EndpointLatency":[16,27,15,15,16],"EndpointError":1}
 
-request 11a26e5f-04f0-4d3d-b5cd-cbf187b56019 (stream 2026/12/21/[$LATEST]d27de3ba81d846d29afa757fba0530df, position 4), 3 EMF line(s)
-{"_aws":{"Timestamp":1797885684528,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m1","operation":"cache-read","CacheMiss":[1,1,1],"ReadLatency":[8,8,8]}
-{"_aws":{"Timestamp":1797885684528,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m1","operation":"cache-write","WriteLatency":[8,8,8]}
-{"_aws":{"Timestamp":1797885684528,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"},{"Name":"EndpointError","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-5617938d-m1","operation":"endpoint-request","EndpointLatency":[15,15,16,15,17],"EndpointError":1}
+request 13752a73-6916-4659-9431-c8947c4f5206 (stream 2026/12/21/[$LATEST]a4813f5234d94208b68251ad8031b096, position 4), 3 EMF line(s)
+{"_aws":{"Timestamp":1797891103137,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m1","operation":"cache-read","CacheMiss":[1,1,1],"ReadLatency":[8,10,8]}
+{"_aws":{"Timestamp":1797891103137,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m1","operation":"cache-write","WriteLatency":[9,8,8]}
+{"_aws":{"Timestamp":1797891103137,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"},{"Name":"EndpointError","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-69c7c307-m1","operation":"endpoint-request","EndpointLatency":[29,15,16,15,17],"EndpointError":1}
 ```
 
 Query B output:
@@ -590,7 +540,7 @@ Query W output:
 cache-read/CacheMiss:
 [
   {
-    "Timestamp": "2026-12-21T14:41:00-06:00",
+    "Timestamp": "2026-12-21T16:11:00-06:00",
     "SampleCount": 12,
     "Sum": 12,
     "Unit": "Count"
@@ -600,9 +550,9 @@ cache-read/CacheMiss:
 cache-read/ReadLatency:
 [
   {
-    "Timestamp": "2026-12-21T14:41:00-06:00",
+    "Timestamp": "2026-12-21T16:11:00-06:00",
     "SampleCount": 12,
-    "Sum": 823,
+    "Sum": 819,
     "Unit": "Milliseconds"
   }
 ]
@@ -613,9 +563,9 @@ cache-read/CacheHit:
 cache-write/WriteLatency:
 [
   {
-    "Timestamp": "2026-12-21T14:41:00-06:00",
+    "Timestamp": "2026-12-21T16:11:00-06:00",
     "SampleCount": 12,
-    "Sum": 155,
+    "Sum": 133,
     "Unit": "Milliseconds"
   }
 ]
@@ -623,9 +573,9 @@ cache-write/WriteLatency:
 endpoint-request/EndpointLatency:
 [
   {
-    "Timestamp": "2026-12-21T14:41:00-06:00",
+    "Timestamp": "2026-12-21T16:11:00-06:00",
     "SampleCount": 20,
-    "Sum": 489,
+    "Sum": 523,
     "Unit": "Milliseconds"
   }
 ]
@@ -633,7 +583,7 @@ endpoint-request/EndpointLatency:
 endpoint-request/EndpointError:
 [
   {
-    "Timestamp": "2026-12-21T14:41:00-06:00",
+    "Timestamp": "2026-12-21T16:11:00-06:00",
     "SampleCount": 4,
     "Sum": 4,
     "Unit": "Count"
@@ -668,7 +618,7 @@ endpoint-request/EndpointError:
 
 ### Results
 
-**Start time (UTC):** 2026-12-21T20:41:43.612Z
+**Start time (UTC):** 2026-12-21T22:12:03.062Z
 
 **Result:** Pass
 
@@ -717,7 +667,7 @@ Responses from the invocations:
       "original",
       "original"
     ],
-    "requestId": "094affb8-56b6-4498-979c-5eb2a311853b"
+    "requestId": "a18425b6-feda-41ff-bd4d-ee4943a31387"
   },
   {
     "run": "m2",
@@ -749,7 +699,7 @@ Responses from the invocations:
       "original",
       "original"
     ],
-    "requestId": "14e5dcb1-9e8b-40b5-a6b5-920680301a5d"
+    "requestId": "e31d8453-5428-4c36-b445-18dfa881c614"
   },
   {
     "run": "m2",
@@ -781,7 +731,7 @@ Responses from the invocations:
       "original",
       "original"
     ],
-    "requestId": "410c8d1e-5002-4501-b225-8688cd8d9c37"
+    "requestId": "467eb2f8-63b8-4a27-a432-a2b78d85623d"
   }
 ]
 ```
@@ -789,52 +739,52 @@ Responses from the invocations:
 Per-invocation table (request id, stream, position, flushed, documents and value counts per operation):
 
 ```text
-request 094affb8-56b6-4498-979c-5eb2a311853b | stream 2026/12/21/[$LATEST]89267ebf43e345c29f97e34992d6de21 position 1 | flushed false | cache-read: 3 document(s) [CacheMiss=3,CacheHit=0,ReadLatency=3]; cache-write: 3 document(s) [WriteLatency=3]; endpoint-request: 5 document(s) [EndpointLatency=5,EndpointError=1]
-request 14e5dcb1-9e8b-40b5-a6b5-920680301a5d | stream 2026/12/21/[$LATEST]89267ebf43e345c29f97e34992d6de21 position 2 | flushed false | cache-read: 3 document(s) [CacheMiss=3,CacheHit=0,ReadLatency=3]; cache-write: 3 document(s) [WriteLatency=3]; endpoint-request: 5 document(s) [EndpointLatency=5,EndpointError=1]
-request 410c8d1e-5002-4501-b225-8688cd8d9c37 | stream 2026/12/21/[$LATEST]89267ebf43e345c29f97e34992d6de21 position 3 | flushed false | cache-read: 3 document(s) [CacheMiss=3,CacheHit=0,ReadLatency=3]; cache-write: 3 document(s) [WriteLatency=3]; endpoint-request: 5 document(s) [EndpointLatency=5,EndpointError=1]
+request a18425b6-feda-41ff-bd4d-ee4943a31387 | stream 2026/12/21/[$LATEST]9c1ab124b21142f4ae51374f7c30c029 position 1 | flushed false | cache-read: 3 document(s) [CacheMiss=3,CacheHit=0,ReadLatency=3]; cache-write: 3 document(s) [WriteLatency=3]; endpoint-request: 5 document(s) [EndpointLatency=5,EndpointError=1]
+request e31d8453-5428-4c36-b445-18dfa881c614 | stream 2026/12/21/[$LATEST]9c1ab124b21142f4ae51374f7c30c029 position 2 | flushed false | cache-read: 3 document(s) [CacheMiss=3,CacheHit=0,ReadLatency=3]; cache-write: 3 document(s) [WriteLatency=3]; endpoint-request: 5 document(s) [EndpointLatency=5,EndpointError=1]
+request 467eb2f8-63b8-4a27-a432-a2b78d85623d | stream 2026/12/21/[$LATEST]9c1ab124b21142f4ae51374f7c30c029 position 3 | flushed false | cache-read: 3 document(s) [CacheMiss=3,CacheHit=0,ReadLatency=3]; cache-write: 3 document(s) [WriteLatency=3]; endpoint-request: 5 document(s) [EndpointLatency=5,EndpointError=1]
 ```
 
 EMF lines of each invocation:
 
 ```text
-request 094affb8-56b6-4498-979c-5eb2a311853b (stream 2026/12/21/[$LATEST]89267ebf43e345c29f97e34992d6de21, position 1), 11 EMF line(s)
-{"_aws":{"Timestamp":1797885711333,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"cache-read","CacheMiss":1,"ReadLatency":677}
-{"_aws":{"Timestamp":1797885711390,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"endpoint-request","EndpointLatency":57}
-{"_aws":{"Timestamp":1797885711411,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"cache-write","WriteLatency":20}
-{"_aws":{"Timestamp":1797885711439,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"cache-read","CacheMiss":1,"ReadLatency":10}
-{"_aws":{"Timestamp":1797885711453,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"endpoint-request","EndpointLatency":14}
-{"_aws":{"Timestamp":1797885711464,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"cache-write","WriteLatency":10}
-{"_aws":{"Timestamp":1797885711479,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"cache-read","CacheMiss":1,"ReadLatency":9}
-{"_aws":{"Timestamp":1797885711492,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"endpoint-request","EndpointLatency":13}
-{"_aws":{"Timestamp":1797885711530,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"cache-write","WriteLatency":37}
-{"_aws":{"Timestamp":1797885711569,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"endpoint-request","EndpointLatency":38}
-{"_aws":{"Timestamp":1797885711676,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"},{"Name":"EndpointError","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"endpoint-request","EndpointLatency":88,"EndpointError":1}
+request a18425b6-feda-41ff-bd4d-ee4943a31387 (stream 2026/12/21/[$LATEST]9c1ab124b21142f4ae51374f7c30c029, position 1), 11 EMF line(s)
+{"_aws":{"Timestamp":1797891131006,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"cache-read","CacheMiss":1,"ReadLatency":641}
+{"_aws":{"Timestamp":1797891131069,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"endpoint-request","EndpointLatency":62}
+{"_aws":{"Timestamp":1797891131087,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"cache-write","WriteLatency":16}
+{"_aws":{"Timestamp":1797891131114,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"cache-read","CacheMiss":1,"ReadLatency":9}
+{"_aws":{"Timestamp":1797891131130,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"endpoint-request","EndpointLatency":14}
+{"_aws":{"Timestamp":1797891131152,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"cache-write","WriteLatency":22}
+{"_aws":{"Timestamp":1797891131171,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"cache-read","CacheMiss":1,"ReadLatency":17}
+{"_aws":{"Timestamp":1797891131186,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"endpoint-request","EndpointLatency":15}
+{"_aws":{"Timestamp":1797891131264,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"cache-write","WriteLatency":78}
+{"_aws":{"Timestamp":1797891131305,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"endpoint-request","EndpointLatency":40}
+{"_aws":{"Timestamp":1797891131371,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"},{"Name":"EndpointError","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"endpoint-request","EndpointLatency":66,"EndpointError":1}
 
-request 14e5dcb1-9e8b-40b5-a6b5-920680301a5d (stream 2026/12/21/[$LATEST]89267ebf43e345c29f97e34992d6de21, position 2), 11 EMF line(s)
-{"_aws":{"Timestamp":1797885712364,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"cache-read","CacheMiss":1,"ReadLatency":9}
-{"_aws":{"Timestamp":1797885712378,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"endpoint-request","EndpointLatency":14}
-{"_aws":{"Timestamp":1797885712387,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"cache-write","WriteLatency":9}
-{"_aws":{"Timestamp":1797885712411,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"cache-read","CacheMiss":1,"ReadLatency":23}
-{"_aws":{"Timestamp":1797885712425,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"endpoint-request","EndpointLatency":14}
-{"_aws":{"Timestamp":1797885712434,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"cache-write","WriteLatency":9}
-{"_aws":{"Timestamp":1797885712450,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"cache-read","CacheMiss":1,"ReadLatency":14}
-{"_aws":{"Timestamp":1797885712463,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"endpoint-request","EndpointLatency":13}
-{"_aws":{"Timestamp":1797885712476,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"cache-write","WriteLatency":13}
-{"_aws":{"Timestamp":1797885712490,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"endpoint-request","EndpointLatency":14}
-{"_aws":{"Timestamp":1797885712503,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"},{"Name":"EndpointError","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"endpoint-request","EndpointLatency":13,"EndpointError":1}
+request e31d8453-5428-4c36-b445-18dfa881c614 (stream 2026/12/21/[$LATEST]9c1ab124b21142f4ae51374f7c30c029, position 2), 11 EMF line(s)
+{"_aws":{"Timestamp":1797891132008,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"cache-read","CacheMiss":1,"ReadLatency":9}
+{"_aws":{"Timestamp":1797891132023,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"endpoint-request","EndpointLatency":15}
+{"_aws":{"Timestamp":1797891132033,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"cache-write","WriteLatency":10}
+{"_aws":{"Timestamp":1797891132053,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"cache-read","CacheMiss":1,"ReadLatency":19}
+{"_aws":{"Timestamp":1797891132068,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"endpoint-request","EndpointLatency":15}
+{"_aws":{"Timestamp":1797891132078,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"cache-write","WriteLatency":9}
+{"_aws":{"Timestamp":1797891132091,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"cache-read","CacheMiss":1,"ReadLatency":12}
+{"_aws":{"Timestamp":1797891132105,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"endpoint-request","EndpointLatency":14}
+{"_aws":{"Timestamp":1797891132113,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"cache-write","WriteLatency":7}
+{"_aws":{"Timestamp":1797891132128,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"endpoint-request","EndpointLatency":14}
+{"_aws":{"Timestamp":1797891132145,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"},{"Name":"EndpointError","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"endpoint-request","EndpointLatency":16,"EndpointError":1}
 
-request 410c8d1e-5002-4501-b225-8688cd8d9c37 (stream 2026/12/21/[$LATEST]89267ebf43e345c29f97e34992d6de21, position 3), 11 EMF line(s)
-{"_aws":{"Timestamp":1797885713186,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"cache-read","CacheMiss":1,"ReadLatency":8}
-{"_aws":{"Timestamp":1797885713200,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"endpoint-request","EndpointLatency":14}
-{"_aws":{"Timestamp":1797885713208,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"cache-write","WriteLatency":8}
-{"_aws":{"Timestamp":1797885713230,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"cache-read","CacheMiss":1,"ReadLatency":21}
-{"_aws":{"Timestamp":1797885713243,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"endpoint-request","EndpointLatency":13}
-{"_aws":{"Timestamp":1797885713252,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"cache-write","WriteLatency":8}
-{"_aws":{"Timestamp":1797885713270,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"cache-read","CacheMiss":1,"ReadLatency":17}
-{"_aws":{"Timestamp":1797885713283,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"endpoint-request","EndpointLatency":13}
-{"_aws":{"Timestamp":1797885713292,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"cache-write","WriteLatency":9}
-{"_aws":{"Timestamp":1797885713306,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"endpoint-request","EndpointLatency":13}
-{"_aws":{"Timestamp":1797885713319,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"},{"Name":"EndpointError","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-5617938d-m2","operation":"endpoint-request","EndpointLatency":13,"EndpointError":1}
+request 467eb2f8-63b8-4a27-a432-a2b78d85623d (stream 2026/12/21/[$LATEST]9c1ab124b21142f4ae51374f7c30c029, position 3), 11 EMF line(s)
+{"_aws":{"Timestamp":1797891132799,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"cache-read","CacheMiss":1,"ReadLatency":8}
+{"_aws":{"Timestamp":1797891132814,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"endpoint-request","EndpointLatency":15}
+{"_aws":{"Timestamp":1797891132823,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"cache-write","WriteLatency":8}
+{"_aws":{"Timestamp":1797891132831,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"cache-read","CacheMiss":1,"ReadLatency":7}
+{"_aws":{"Timestamp":1797891132846,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"endpoint-request","EndpointLatency":15}
+{"_aws":{"Timestamp":1797891132854,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"cache-write","WriteLatency":8}
+{"_aws":{"Timestamp":1797891132872,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"cache-read","CacheMiss":1,"ReadLatency":16}
+{"_aws":{"Timestamp":1797891132899,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"endpoint-request","EndpointLatency":15}
+{"_aws":{"Timestamp":1797891132908,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"cache-write","WriteLatency":9}
+{"_aws":{"Timestamp":1797891132923,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"endpoint-request","EndpointLatency":14}
+{"_aws":{"Timestamp":1797891132942,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"},{"Name":"EndpointError","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-69c7c307-m2","operation":"endpoint-request","EndpointLatency":17,"EndpointError":1}
 ```
 
 Query B output:
@@ -869,7 +819,7 @@ Query W output:
 cache-read/CacheMiss:
 [
   {
-    "Timestamp": "2026-12-21T14:41:00-06:00",
+    "Timestamp": "2026-12-21T16:12:00-06:00",
     "SampleCount": 9,
     "Sum": 9,
     "Unit": "Count"
@@ -879,9 +829,9 @@ cache-read/CacheMiss:
 cache-read/ReadLatency:
 [
   {
-    "Timestamp": "2026-12-21T14:41:00-06:00",
+    "Timestamp": "2026-12-21T16:12:00-06:00",
     "SampleCount": 9,
-    "Sum": 788,
+    "Sum": 738,
     "Unit": "Milliseconds"
   }
 ]
@@ -892,9 +842,9 @@ cache-read/CacheHit:
 cache-write/WriteLatency:
 [
   {
-    "Timestamp": "2026-12-21T14:41:00-06:00",
+    "Timestamp": "2026-12-21T16:12:00-06:00",
     "SampleCount": 9,
-    "Sum": 123,
+    "Sum": 167,
     "Unit": "Milliseconds"
   }
 ]
@@ -902,9 +852,9 @@ cache-write/WriteLatency:
 endpoint-request/EndpointLatency:
 [
   {
-    "Timestamp": "2026-12-21T14:41:00-06:00",
+    "Timestamp": "2026-12-21T16:12:00-06:00",
     "SampleCount": 15,
-    "Sum": 344,
+    "Sum": 347,
     "Unit": "Milliseconds"
   }
 ]
@@ -912,7 +862,7 @@ endpoint-request/EndpointLatency:
 endpoint-request/EndpointError:
 [
   {
-    "Timestamp": "2026-12-21T14:41:00-06:00",
+    "Timestamp": "2026-12-21T16:12:00-06:00",
     "SampleCount": 3,
     "Sum": 3,
     "Unit": "Count"
@@ -951,7 +901,7 @@ endpoint-request/EndpointError:
 
 ### Results
 
-**Start time (UTC):** 2026-12-21T20:42:13.298Z
+**Start time (UTC):** 2026-12-21T22:12:33.311Z
 
 **Result:** Pass
 
@@ -1002,7 +952,7 @@ Responses from the invocations:
       "original",
       "original"
     ],
-    "requestId": "44acc615-f61c-46ed-b009-246cd5a17d6a"
+    "requestId": "81b1b503-ac21-484b-b047-0ac28a14be5c"
   },
   {
     "run": "m3",
@@ -1034,7 +984,7 @@ Responses from the invocations:
       "original",
       "original"
     ],
-    "requestId": "19d4bf36-e796-4cce-bf3b-b0821e149046"
+    "requestId": "fcca561e-4b5f-48b3-a906-01ef05c5f06c"
   },
   {
     "run": "m3",
@@ -1066,7 +1016,7 @@ Responses from the invocations:
       "original",
       "original"
     ],
-    "requestId": "d3b7800f-9453-4acb-8249-e15c46b44886"
+    "requestId": "d14d5901-90d2-4c28-9a3b-a7d8044045f3"
   },
   {
     "run": "m3",
@@ -1098,7 +1048,7 @@ Responses from the invocations:
       "original",
       "original"
     ],
-    "requestId": "d1efc3be-8c6f-4f4d-a244-a1f8e77efb7a"
+    "requestId": "e3649707-66ca-45c1-8bd8-5db59cf44f2f"
   }
 ]
 ```
@@ -1106,39 +1056,39 @@ Responses from the invocations:
 Per-invocation table (request id, stream, position, flushed, documents and value counts per operation):
 
 ```text
-request 44acc615-f61c-46ed-b009-246cd5a17d6a | stream 2026/12/21/[$LATEST]6de99c7f250a4a108b61ffb1a281a5d3 position 1 | flushed true | cache-read: 3 document(s) [CacheMiss=3,CacheHit=0,ReadLatency=3]; cache-write: 3 document(s) [WriteLatency=3]; endpoint-request: 5 document(s) [EndpointLatency=5,EndpointError=1]
-request 19d4bf36-e796-4cce-bf3b-b0821e149046 | stream 2026/12/21/[$LATEST]6de99c7f250a4a108b61ffb1a281a5d3 position 2 | flushed false | cache-read: 0 document(s) [CacheMiss=0,CacheHit=0,ReadLatency=0]; cache-write: 0 document(s) [WriteLatency=0]; endpoint-request: 0 document(s) [EndpointLatency=0,EndpointError=0]
-request d3b7800f-9453-4acb-8249-e15c46b44886 | stream 2026/12/21/[$LATEST]6de99c7f250a4a108b61ffb1a281a5d3 position 3 | flushed true | cache-read: 1 document(s) [CacheMiss=6,CacheHit=0,ReadLatency=6]; cache-write: 1 document(s) [WriteLatency=6]; endpoint-request: 1 document(s) [EndpointLatency=10,EndpointError=2]
-request d1efc3be-8c6f-4f4d-a244-a1f8e77efb7a | stream 2026/12/21/[$LATEST]6de99c7f250a4a108b61ffb1a281a5d3 position 4 | flushed true | cache-read: 1 document(s) [CacheMiss=3,CacheHit=0,ReadLatency=3]; cache-write: 1 document(s) [WriteLatency=3]; endpoint-request: 1 document(s) [EndpointLatency=5,EndpointError=1]
+request 81b1b503-ac21-484b-b047-0ac28a14be5c | stream 2026/12/21/[$LATEST]0b5f0c03cce14bd8b4078e56c07ca64c position 1 | flushed true | cache-read: 3 document(s) [CacheMiss=3,CacheHit=0,ReadLatency=3]; cache-write: 3 document(s) [WriteLatency=3]; endpoint-request: 5 document(s) [EndpointLatency=5,EndpointError=1]
+request fcca561e-4b5f-48b3-a906-01ef05c5f06c | stream 2026/12/21/[$LATEST]0b5f0c03cce14bd8b4078e56c07ca64c position 2 | flushed false | cache-read: 0 document(s) [CacheMiss=0,CacheHit=0,ReadLatency=0]; cache-write: 0 document(s) [WriteLatency=0]; endpoint-request: 0 document(s) [EndpointLatency=0,EndpointError=0]
+request d14d5901-90d2-4c28-9a3b-a7d8044045f3 | stream 2026/12/21/[$LATEST]0b5f0c03cce14bd8b4078e56c07ca64c position 3 | flushed true | cache-read: 1 document(s) [CacheMiss=6,CacheHit=0,ReadLatency=6]; cache-write: 1 document(s) [WriteLatency=6]; endpoint-request: 1 document(s) [EndpointLatency=10,EndpointError=2]
+request e3649707-66ca-45c1-8bd8-5db59cf44f2f | stream 2026/12/21/[$LATEST]0b5f0c03cce14bd8b4078e56c07ca64c position 4 | flushed true | cache-read: 1 document(s) [CacheMiss=3,CacheHit=0,ReadLatency=3]; cache-write: 1 document(s) [WriteLatency=3]; endpoint-request: 1 document(s) [EndpointLatency=5,EndpointError=1]
 ```
 
 EMF lines of each invocation:
 
 ```text
-request 44acc615-f61c-46ed-b009-246cd5a17d6a (stream 2026/12/21/[$LATEST]6de99c7f250a4a108b61ffb1a281a5d3, position 1), 11 EMF line(s)
-{"_aws":{"Timestamp":1797885740928,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m3","operation":"cache-read","CacheMiss":1,"ReadLatency":628}
-{"_aws":{"Timestamp":1797885740990,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m3","operation":"endpoint-request","EndpointLatency":60}
-{"_aws":{"Timestamp":1797885741007,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m3","operation":"cache-write","WriteLatency":15}
-{"_aws":{"Timestamp":1797885741034,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m3","operation":"cache-read","CacheMiss":1,"ReadLatency":9}
-{"_aws":{"Timestamp":1797885741049,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m3","operation":"endpoint-request","EndpointLatency":15}
-{"_aws":{"Timestamp":1797885741059,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m3","operation":"cache-write","WriteLatency":10}
-{"_aws":{"Timestamp":1797885741074,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m3","operation":"cache-read","CacheMiss":1,"ReadLatency":9}
-{"_aws":{"Timestamp":1797885741090,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m3","operation":"endpoint-request","EndpointLatency":16}
-{"_aws":{"Timestamp":1797885741107,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m3","operation":"cache-write","WriteLatency":16}
-{"_aws":{"Timestamp":1797885741125,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m3","operation":"endpoint-request","EndpointLatency":18}
-{"_aws":{"Timestamp":1797885741245,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"},{"Name":"EndpointError","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-5617938d-m3","operation":"endpoint-request","EndpointLatency":120,"EndpointError":1}
+request 81b1b503-ac21-484b-b047-0ac28a14be5c (stream 2026/12/21/[$LATEST]0b5f0c03cce14bd8b4078e56c07ca64c, position 1), 11 EMF line(s)
+{"_aws":{"Timestamp":1797891161577,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m3","operation":"cache-read","CacheMiss":1,"ReadLatency":652}
+{"_aws":{"Timestamp":1797891161658,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m3","operation":"endpoint-request","EndpointLatency":80}
+{"_aws":{"Timestamp":1797891161680,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m3","operation":"cache-write","WriteLatency":21}
+{"_aws":{"Timestamp":1797891161700,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m3","operation":"cache-read","CacheMiss":1,"ReadLatency":18}
+{"_aws":{"Timestamp":1797891161716,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m3","operation":"endpoint-request","EndpointLatency":16}
+{"_aws":{"Timestamp":1797891161733,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m3","operation":"cache-write","WriteLatency":16}
+{"_aws":{"Timestamp":1797891161753,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m3","operation":"cache-read","CacheMiss":1,"ReadLatency":18}
+{"_aws":{"Timestamp":1797891161768,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m3","operation":"endpoint-request","EndpointLatency":15}
+{"_aws":{"Timestamp":1797891161851,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m3","operation":"cache-write","WriteLatency":82}
+{"_aws":{"Timestamp":1797891161891,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m3","operation":"endpoint-request","EndpointLatency":40}
+{"_aws":{"Timestamp":1797891161958,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"},{"Name":"EndpointError","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-69c7c307-m3","operation":"endpoint-request","EndpointLatency":65,"EndpointError":1}
 
-request 19d4bf36-e796-4cce-bf3b-b0821e149046 (stream 2026/12/21/[$LATEST]6de99c7f250a4a108b61ffb1a281a5d3, position 2), 0 EMF line(s)
+request fcca561e-4b5f-48b3-a906-01ef05c5f06c (stream 2026/12/21/[$LATEST]0b5f0c03cce14bd8b4078e56c07ca64c, position 2), 0 EMF line(s)
 
-request d3b7800f-9453-4acb-8249-e15c46b44886 (stream 2026/12/21/[$LATEST]6de99c7f250a4a108b61ffb1a281a5d3, position 3), 3 EMF line(s)
-{"_aws":{"Timestamp":1797885742819,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m3","operation":"cache-read","CacheMiss":[1,1,1,1,1,1],"ReadLatency":[9,21,7,8,16,11]}
-{"_aws":{"Timestamp":1797885742819,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m3","operation":"cache-write","WriteLatency":[8,9,12,8,8,9]}
-{"_aws":{"Timestamp":1797885742819,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"},{"Name":"EndpointError","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-5617938d-m3","operation":"endpoint-request","EndpointLatency":[15,15,15,15,15,14,14,14,14,15],"EndpointError":[1,1]}
+request d14d5901-90d2-4c28-9a3b-a7d8044045f3 (stream 2026/12/21/[$LATEST]0b5f0c03cce14bd8b4078e56c07ca64c, position 3), 3 EMF line(s)
+{"_aws":{"Timestamp":1797891163719,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m3","operation":"cache-read","CacheMiss":[1,1,1,1,1,1],"ReadLatency":[9,15,7,8,20,8]}
+{"_aws":{"Timestamp":1797891163719,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m3","operation":"cache-write","WriteLatency":[9,9,11,9,9,8]}
+{"_aws":{"Timestamp":1797891163719,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"},{"Name":"EndpointError","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-69c7c307-m3","operation":"endpoint-request","EndpointLatency":[16,16,15,16,16,15,15,15,15,16],"EndpointError":[1,1]}
 
-request d1efc3be-8c6f-4f4d-a244-a1f8e77efb7a (stream 2026/12/21/[$LATEST]6de99c7f250a4a108b61ffb1a281a5d3, position 4), 3 EMF line(s)
-{"_aws":{"Timestamp":1797885743576,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m3","operation":"cache-read","CacheMiss":[1,1,1],"ReadLatency":[8,7,8]}
-{"_aws":{"Timestamp":1797885743576,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-5617938d-m3","operation":"cache-write","WriteLatency":[8,7,7]}
-{"_aws":{"Timestamp":1797885743576,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"},{"Name":"EndpointError","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-5617938d-m3","operation":"endpoint-request","EndpointLatency":[14,14,18,14,16],"EndpointError":1}
+request e3649707-66ca-45c1-8bd8-5db59cf44f2f (stream 2026/12/21/[$LATEST]0b5f0c03cce14bd8b4078e56c07ca64c, position 4), 3 EMF line(s)
+{"_aws":{"Timestamp":1797891164606,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"CacheMiss","Unit":"Count"},{"Name":"ReadLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m3","operation":"cache-read","CacheMiss":[1,1,1],"ReadLatency":[8,7,11]}
+{"_aws":{"Timestamp":1797891164606,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"WriteLatency","Unit":"Milliseconds"}]}]},"service":"cachedata-verify-metrics-69c7c307-m3","operation":"cache-write","WriteLatency":[8,7,9]}
+{"_aws":{"Timestamp":1797891164606,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"EndpointLatency","Unit":"Milliseconds"},{"Name":"EndpointError","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-69c7c307-m3","operation":"endpoint-request","EndpointLatency":[15,15,15,15,15],"EndpointError":1}
 ```
 
 Query B output:
@@ -1173,7 +1123,7 @@ Query W output:
 cache-read/CacheMiss:
 [
   {
-    "Timestamp": "2026-12-21T14:42:00-06:00",
+    "Timestamp": "2026-12-21T16:12:00-06:00",
     "SampleCount": 12,
     "Sum": 12,
     "Unit": "Count"
@@ -1183,9 +1133,9 @@ cache-read/CacheMiss:
 cache-read/ReadLatency:
 [
   {
-    "Timestamp": "2026-12-21T14:42:00-06:00",
+    "Timestamp": "2026-12-21T16:12:00-06:00",
     "SampleCount": 12,
-    "Sum": 741,
+    "Sum": 781,
     "Unit": "Milliseconds"
   }
 ]
@@ -1196,9 +1146,9 @@ cache-read/CacheHit:
 cache-write/WriteLatency:
 [
   {
-    "Timestamp": "2026-12-21T14:42:00-06:00",
+    "Timestamp": "2026-12-21T16:12:00-06:00",
     "SampleCount": 12,
-    "Sum": 117,
+    "Sum": 198,
     "Unit": "Milliseconds"
   }
 ]
@@ -1206,9 +1156,9 @@ cache-write/WriteLatency:
 endpoint-request/EndpointLatency:
 [
   {
-    "Timestamp": "2026-12-21T14:42:00-06:00",
+    "Timestamp": "2026-12-21T16:12:00-06:00",
     "SampleCount": 20,
-    "Sum": 451,
+    "Sum": 446,
     "Unit": "Milliseconds"
   }
 ]
@@ -1216,7 +1166,7 @@ endpoint-request/EndpointLatency:
 endpoint-request/EndpointError:
 [
   {
-    "Timestamp": "2026-12-21T14:42:00-06:00",
+    "Timestamp": "2026-12-21T16:12:00-06:00",
     "SampleCount": 4,
     "Sum": 4,
     "Unit": "Count"
@@ -1253,7 +1203,7 @@ endpoint-request/EndpointError:
 
 ### Results
 
-**Start time (UTC):** 2026-12-21T20:42:43.553Z
+**Start time (UTC):** 2026-12-21T22:13:04.636Z
 
 **Result:** Pass
 
@@ -1305,7 +1255,7 @@ Responses from the invocations:
       "original",
       "original"
     ],
-    "requestId": "bb641bb0-ae73-4644-8d69-e0719b3e8c4b"
+    "requestId": "8147b360-f00e-4711-9d4e-a6caaaa78b33"
   },
   {
     "run": "m4",
@@ -1337,7 +1287,7 @@ Responses from the invocations:
       "original",
       "original"
     ],
-    "requestId": "cd59917e-cbbc-482f-baff-205678af3b74"
+    "requestId": "62c37fa9-92ab-4f00-88ec-7fec03c865ce"
   },
   {
     "run": "m4",
@@ -1369,7 +1319,7 @@ Responses from the invocations:
       "original",
       "original"
     ],
-    "requestId": "cbd2870d-9097-41e0-9ab5-d6997f969ece"
+    "requestId": "a8227e60-5ba6-4242-8529-263a351999c7"
   }
 ]
 ```
@@ -1377,23 +1327,23 @@ Responses from the invocations:
 Log stream name, and its lines from INIT_START through the first START RequestId: (one per stream):
 
 ```text
-Log stream: 2026/12/21/[$LATEST]c057dbb66eb440198216e3f3343067e4
+Log stream: 2026/12/21/[$LATEST]cdfd480375f541a7b1b57a12f08c4080
 INIT_START Runtime Version: nodejs:22.mainline.v197	Runtime Version ARN: arn:aws:lambda:us-east-2::runtime:8e3a785bc9c6f1c1d8514e17ba487a2eed53836b6d0d463720abffeff8d6e8e5
-2026-12-21T20:42:50.803Z	undefined	INFO	[PowertoolsInit] tracer=none logger=off metrics=on
-{"_aws":{"Timestamp":1797885770806,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"ColdStart","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-5617938d-m4","operation":"lambda-init","ColdStart":1}
-START RequestId: cbd2870d-9097-41e0-9ab5-d6997f969ece Version: $LATEST
+2026-12-21T22:13:11.992Z	undefined	INFO	[PowertoolsInit] tracer=none logger=off metrics=on
+{"_aws":{"Timestamp":1797891191995,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"ColdStart","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-69c7c307-m4","operation":"lambda-init","ColdStart":1}
+START RequestId: 8147b360-f00e-4711-9d4e-a6caaaa78b33 Version: $LATEST
 
-Log stream: 2026/12/21/[$LATEST]622cb89cf1aa4303b449ac3c2c0a3546
+Log stream: 2026/12/21/[$LATEST]fc235396c379409392fe8616fb398413
 INIT_START Runtime Version: nodejs:22.mainline.v197	Runtime Version ARN: arn:aws:lambda:us-east-2::runtime:8e3a785bc9c6f1c1d8514e17ba487a2eed53836b6d0d463720abffeff8d6e8e5
-2026-12-21T20:42:50.749Z	undefined	INFO	[PowertoolsInit] tracer=none logger=off metrics=on
-{"_aws":{"Timestamp":1797885770752,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"ColdStart","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-5617938d-m4","operation":"lambda-init","ColdStart":1}
-START RequestId: bb641bb0-ae73-4644-8d69-e0719b3e8c4b Version: $LATEST
+2026-12-21T22:13:12.011Z	undefined	INFO	[PowertoolsInit] tracer=none logger=off metrics=on
+{"_aws":{"Timestamp":1797891192015,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"ColdStart","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-69c7c307-m4","operation":"lambda-init","ColdStart":1}
+START RequestId: 62c37fa9-92ab-4f00-88ec-7fec03c865ce Version: $LATEST
 
-Log stream: 2026/12/21/[$LATEST]e1e6af6f05b04d98acde28f8784add4a
+Log stream: 2026/12/21/[$LATEST]57233da06cb94d70965d70f861878baf
 INIT_START Runtime Version: nodejs:22.mainline.v197	Runtime Version ARN: arn:aws:lambda:us-east-2::runtime:8e3a785bc9c6f1c1d8514e17ba487a2eed53836b6d0d463720abffeff8d6e8e5
-2026-12-21T20:42:50.695Z	undefined	INFO	[PowertoolsInit] tracer=none logger=off metrics=on
-{"_aws":{"Timestamp":1797885770698,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"ColdStart","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-5617938d-m4","operation":"lambda-init","ColdStart":1}
-START RequestId: cd59917e-cbbc-482f-baff-205678af3b74 Version: $LATEST
+2026-12-21T22:13:12.043Z	undefined	INFO	[PowertoolsInit] tracer=none logger=off metrics=on
+{"_aws":{"Timestamp":1797891192047,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"ColdStart","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-69c7c307-m4","operation":"lambda-init","ColdStart":1}
+START RequestId: a8227e60-5ba6-4242-8529-263a351999c7 Version: $LATEST
 ```
 
 Query A output:
@@ -1401,20 +1351,20 @@ Query A output:
 ```text
 [
   {
-    "@timestamp": "2026-12-21 20:42:50.699",
-    "@logStream": "2026/12/21/[$LATEST]e1e6af6f05b04d98acde28f8784add4a",
+    "@timestamp": "2026-12-21 22:13:11.996",
+    "@logStream": "2026/12/21/[$LATEST]cdfd480375f541a7b1b57a12f08c4080",
     "operation": "lambda-init",
     "ColdStart": "1"
   },
   {
-    "@timestamp": "2026-12-21 20:42:50.754",
-    "@logStream": "2026/12/21/[$LATEST]622cb89cf1aa4303b449ac3c2c0a3546",
+    "@timestamp": "2026-12-21 22:13:12.015",
+    "@logStream": "2026/12/21/[$LATEST]fc235396c379409392fe8616fb398413",
     "operation": "lambda-init",
     "ColdStart": "1"
   },
   {
-    "@timestamp": "2026-12-21 20:42:50.807",
-    "@logStream": "2026/12/21/[$LATEST]c057dbb66eb440198216e3f3343067e4",
+    "@timestamp": "2026-12-21 22:13:12.047",
+    "@logStream": "2026/12/21/[$LATEST]57233da06cb94d70965d70f861878baf",
     "operation": "lambda-init",
     "ColdStart": "1"
   }
@@ -1452,7 +1402,7 @@ Query W output:
 ```text
 [
   {
-    "Timestamp": "2026-12-21T14:42:00-06:00",
+    "Timestamp": "2026-12-21T16:13:00-06:00",
     "Sum": 3,
     "Unit": "Count"
   }
@@ -1486,16 +1436,16 @@ Query W output:
 
 ### Results
 
-**Start time (UTC):** 2026-12-21T20:43:18.719Z
+**Start time (UTC):** 2026-12-21T22:13:40.407Z
 
-**Result:** Fail
+**Result:** Pass
 
 | Check | Result | Detail |
 |-------|--------|--------|
 | responses | Pass | 2 responses as expected |
 | logs-arrived | Pass | 2 or more REPORT lines found in streams and in Logs Insights |
-| start-up-line | Fail | stream 2026/12/21/[$LATEST]966f230407ee4b5387358d3f0ce53573: start-up line is tracer=none logger=off metrics=on, expected metrics=off |
-| no-emf | Fail | Query D returned 1 EMF row(s), expected none; stream 2026/12/21/[$LATEST]966f230407ee4b5387358d3f0ce53573: 1 EMF line(s), expected none |
+| start-up-line | Pass | 1 stream(s) have the start-up line with metrics=off in the Init lines |
+| no-emf | Pass | Query D has no row and no stream has an EMF line |
 
 Responses from the invocations:
 
@@ -1531,7 +1481,7 @@ Responses from the invocations:
       "original",
       "original"
     ],
-    "requestId": "9f16a791-52e5-4c84-b71b-84dcae7f9ae1"
+    "requestId": "0e014592-57a5-4a46-abb0-57d655b8c09c"
   },
   {
     "run": "m5",
@@ -1563,7 +1513,7 @@ Responses from the invocations:
       "original",
       "original"
     ],
-    "requestId": "5480ed7b-00dc-41a4-b86d-6a6949279f6e"
+    "requestId": "0ab56032-6500-41dc-93ed-207f74190c00"
   }
 ]
 ```
@@ -1571,27 +1521,16 @@ Responses from the invocations:
 Log stream name, and its lines from INIT_START through the first START RequestId::
 
 ```text
-Log stream: 2026/12/21/[$LATEST]2e54a44109eb4c3fb893b2506255ff21
+Log stream: 2026/12/21/[$LATEST]6b19727b0b144ad780db24a00d8f5224
 INIT_START Runtime Version: nodejs:22.mainline.v197	Runtime Version ARN: arn:aws:lambda:us-east-2::runtime:8e3a785bc9c6f1c1d8514e17ba487a2eed53836b6d0d463720abffeff8d6e8e5
-2026-12-21T20:43:25.643Z	undefined	INFO	[PowertoolsInit] tracer=none logger=off metrics=off
-START RequestId: 9f16a791-52e5-4c84-b71b-84dcae7f9ae1 Version: $LATEST
-
-Log stream: 2026/12/21/[$LATEST]966f230407ee4b5387358d3f0ce53573
-INIT_START Runtime Version: nodejs:22.mainline.v197	Runtime Version ARN: arn:aws:lambda:us-east-2::runtime:8e3a785bc9c6f1c1d8514e17ba487a2eed53836b6d0d463720abffeff8d6e8e5
-2026-12-21T20:43:19.247Z	undefined	INFO	[PowertoolsInit] tracer=none logger=off metrics=on
-{"_aws":{"Timestamp":1797885799251,"CloudWatchMetrics":[{"Namespace":"CacheDataVerify","Dimensions":[["service","operation"]],"Metrics":[{"Name":"ColdStart","Unit":"Count"}]}]},"service":"cachedata-verify-metrics-5617938d-m3","operation":"lambda-init","ColdStart":1}
+2026-12-21T22:13:47.825Z	undefined	INFO	[PowertoolsInit] tracer=none logger=off metrics=off
+START RequestId: 0e014592-57a5-4a46-abb0-57d655b8c09c Version: $LATEST
 ```
 
 Query D output:
 
 ```text
-[
-  {
-    "@timestamp": "2026-12-21 20:43:19.252",
-    "@logStream": "2026/12/21/[$LATEST]966f230407ee4b5387358d3f0ce53573",
-    "@message": "{\"_aws\":{\"Timestamp\":1797885799251,\"CloudWatchMetrics\":[{\"Namespace\":\"CacheDataVerify\",\"Dimensions\":[[\"service\",\"operation\"]],\"Metrics\":[{\"Name\":\"ColdStart\",\"Unit\":\"Count\"}]}]},\"service\":\"cachedata-verify-metrics-5617938d-m3\",\"operation\":\"lambda-init\",\"ColdStart\":1}\n"
-  }
-]
+[]
 ```
 
 Query R output:
@@ -1631,7 +1570,7 @@ No `CACHE_DATA_POWERTOOLS` or `CACHE_DATA_POWERTOOLS_METRICS` variable is set.
 
 ### Results
 
-**Start time (UTC):** 2026-12-21T20:43:47.768Z
+**Start time (UTC):** 2026-12-21T22:14:09.107Z
 
 **Result:** Pass
 
@@ -1676,7 +1615,7 @@ Responses from the invocations:
       "original",
       "original"
     ],
-    "requestId": "e482073d-3cf4-4f6f-81b1-cb9bc3a3bcd6"
+    "requestId": "edd9b9ad-59ad-4955-892a-6aa26622a5cb"
   },
   {
     "run": "m6",
@@ -1708,7 +1647,7 @@ Responses from the invocations:
       "original",
       "original"
     ],
-    "requestId": "1f35e30b-f214-4da4-b05f-dbf6fc7642ce"
+    "requestId": "ac978475-2973-4a5a-a7b0-84fffadb2f2b"
   }
 ]
 ```
@@ -1716,9 +1655,9 @@ Responses from the invocations:
 Log stream name, and its lines from INIT_START through the first START RequestId::
 
 ```text
-Log stream: 2026/12/21/[$LATEST]05c532dc3a16430797ed46c16b5240a8
+Log stream: 2026/12/21/[$LATEST]4918e7b85bb04c5dbd6dd28aca357463
 INIT_START Runtime Version: nodejs:22.mainline.v197	Runtime Version ARN: arn:aws:lambda:us-east-2::runtime:8e3a785bc9c6f1c1d8514e17ba487a2eed53836b6d0d463720abffeff8d6e8e5
-START RequestId: e482073d-3cf4-4f6f-81b1-cb9bc3a3bcd6 Version: $LATEST
+START RequestId: edd9b9ad-59ad-4955-892a-6aa26622a5cb Version: $LATEST
 ```
 
 Query D output:
@@ -1742,10 +1681,10 @@ Query R output:
 Paste the report's **Cleanup** section here.
 
 ```text
-- deleted: delete function cachedata-verify-metrics-5617938d
-- deleted: delete log group /aws/lambda/cachedata-verify-metrics-5617938d
-- deleted: detach role policy cachedata-verify-metrics-5617938d arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
-- deleted: delete role cachedata-verify-metrics-5617938d
+- deleted: delete function cachedata-verify-metrics-69c7c307
+- deleted: delete log group /aws/lambda/cachedata-verify-metrics-69c7c307
+- deleted: detach role policy cachedata-verify-metrics-69c7c307 arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+- deleted: delete role cachedata-verify-metrics-69c7c307
 ```
 
 Notes:
