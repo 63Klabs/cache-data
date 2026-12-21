@@ -3,7 +3,7 @@
  *
  * `sleep` and `now` are parameters so tests run with a fake clock and no real wait.
  *
- * @module scripts/lib/verify-coldstart/poll
+ * @module scripts/lib/verify-live/poll
  */
 
 /* global setTimeout */

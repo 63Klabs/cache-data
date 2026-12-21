@@ -10,11 +10,11 @@
 import { describe, it, expect } from "@jest/globals";
 import { inflateRawSync } from "node:zlib";
 import { CONDITIONS, buildEnvironment, getCondition, selectConditions } from "../../../scripts/lib/verify-coldstart/conditions.mjs";
-import { analyzeStream, countFromRows, countLines, initLinesText, isSettled, parseEmfLine, parseInsightsResults } from "../../../scripts/lib/verify-coldstart/log-analysis.mjs";
+import { analyzeStream, countFromRows, countLines, initLinesText, isSettled, parseEmfLine, parseInsightsResults } from "../../../scripts/lib/verify-live/log-analysis.mjs";
 import { generateRunId, isValidRunId, parseArgs, resourceNames } from "../../../scripts/lib/verify-coldstart/options.mjs";
 import { renderCleanupPlan, renderPlan } from "../../../scripts/lib/verify-coldstart/plan.mjs";
-import { pollUntil, retryWhile } from "../../../scripts/lib/verify-coldstart/poll.mjs";
-import { crc32, createZip } from "../../../scripts/lib/verify-coldstart/zip.mjs";
+import { pollUntil, retryWhile } from "../../../scripts/lib/verify-live/poll.mjs";
+import { crc32, createZip } from "../../../scripts/lib/verify-live/zip.mjs";
 import { emfLine, makeStream } from "./sample-data.mjs";
 
 describe("options.parseArgs", () => {

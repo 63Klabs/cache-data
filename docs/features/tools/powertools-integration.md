@@ -390,7 +390,7 @@ Two edge cases add to the count:
 
 ### Cost
 
-- **Log lines.** Every cache read, cache write, and endpoint call writes its own EMF log line. A busy function writes many more log lines with metrics on, and CloudWatch Logs charges for ingestion and storage.
+- **Log lines.** Each EMF document is one log line, and CloudWatch Logs charges for ingestion and storage. Until the first flush in an execution environment, every cache read, cache write, and endpoint call writes its own line. From the first flush on, each flush writes at most one line per `operation` value (`cache-read`, `cache-write`, `endpoint-request`), plus one more line each time a metric reaches 100 values, so a typical invocation writes at most three. `ColdStart` adds one line at Init. With `AWS_LAMBDA_MAX_CONCURRENCY` set, every operation writes its own line. See [Automatic flush](#automatic-flush).
 - **Custom metrics.** CloudWatch bills each distinct combination of metric name and dimension values as a custom metric. See the current CloudWatch pricing for custom metrics.
 - **Turning metrics off.** Set `CACHE_DATA_POWERTOOLS_METRICS=false` to keep logging and tracing on without metrics.
 
@@ -410,7 +410,7 @@ Metrics: ColdStart
 
 ### Automatic flush
 
-Metrics are flushed when `Response.finalize()` is called (the standard end-of-invocation method). For handlers that do not use the `Response` class, call `flushMetrics()` yourself:
+`Response.finalize()` flushes the metrics, and so does `tools.flushMetrics()`. For handlers that do not use the `Response` class, call `flushMetrics()` yourself:
 
 ```javascript
 const { tools } = require("@63klabs/cache-data");
@@ -424,7 +424,40 @@ exports.handler = async (event, context) => {
 };
 ```
 
-A flush with no stored metrics writes nothing.
+The first flush in an execution environment turns batching on for the rest of that environment's life. From then on, the package stores each cache read, cache write, and endpoint call, and the next flush writes them as at most one EMF line per `operation` value. A flush with no stored metrics writes nothing.
+
+- **A handler that never flushes** keeps one line per operation, as before, and loses no metrics.
+- **A handler that flushes on some paths only**, for example not on an early error return, has the metrics of an unflushed invocation published by the next flush in the same execution environment. They are lost if the environment shuts down first.
+- **An invocation that times out or crashes** before its flush, once batching is on, loses its stored metrics and any stored by earlier unflushed invocations in that environment, because Lambda shuts down the runtime after such an invocation even when it reuses the execution environment.
+- **With `AWS_LAMBDA_MAX_CONCURRENCY` set**, as on Lambda Managed Instances, the package always writes one line per operation and a flush does not turn batching on, because Powertools keeps the stored metrics of each invocation apart and drops them when the invocation ends.
+
+A batched document holds an array of values for a metric recorded more than once (shown on several lines; Powertools writes it as one line):
+
+```json
+{
+  "_aws": {
+    "Timestamp": 1797708039379,
+    "CloudWatchMetrics": [
+      {
+        "Namespace": "MyApplication",
+        "Dimensions": [["service", "operation"]],
+        "Metrics": [
+          { "Name": "CacheMiss", "Unit": "Count" },
+          { "Name": "ReadLatency", "Unit": "Milliseconds" },
+          { "Name": "CacheHit", "Unit": "Count" }
+        ]
+      }
+    ]
+  },
+  "service": "my-service",
+  "operation": "cache-read",
+  "CacheMiss": [1, 1],
+  "ReadLatency": [38, 41, 12],
+  "CacheHit": 1
+}
+```
+
+Metric names, dimensions, and the CloudWatch series are the same as with one line per operation, and an array of values gives the same `Sum`, `SampleCount`, average, and percentiles as the same values in separate lines. A batched data point carries the time of the flush, not the time of each operation.
 
 ## Functions that already use Powertools
 
@@ -561,7 +594,7 @@ This is the Powertools warning described in [Warning line at cold start when ALC
 
 - Verify `@aws-lambda-powertools/metrics` is installed, and that `getState().metrics` is `true`
 - Check that `CACHE_DATA_POWERTOOLS_METRICS` is not set to `false`
-- Ensure `POWERTOOLS_METRICS_NAMESPACE` is a valid CloudWatch namespace (1-256 characters: letters, digits, hyphens, underscores, periods, slashes, or `@`)
+- Ensure `POWERTOOLS_METRICS_NAMESPACE` is a valid CloudWatch namespace (1-255 characters: letters, digits, hyphens, underscores, periods, slashes, or `@`)
 - Confirm `Response.finalize()` or `tools.flushMetrics()` is called at the end of your handler
 - `ColdStart` appears only for on-demand execution environments, once per environment, at Init. Provisioned-concurrency and SnapStart environments and local runs emit none
 

@@ -1,26 +1,31 @@
 /**
- * Builds the deployment package of the test function.
+ * Builds the deployment package of a live-verification test function.
  *
- * The package holds `@63klabs/cache-data` from `npm pack` of the working tree and
- * `@aws-lambda-powertools/metrics@^2`. It holds no Logger, Tracer or `aws-xray-sdk-core`
- * package, and the function has no layer.
+ * The package holds `@63klabs/cache-data` from `npm pack` of the working tree and the
+ * packages that the suite names. The suite also names the packages that must not be
+ * installed, the handler file and the check that the installed package holds the fix.
+ * The function has no layer.
  *
- * @module scripts/lib/verify-coldstart/build
+ * @module scripts/lib/verify-live/build
  */
 
 import fs from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { countLines } from "./log-analysis.mjs";
 import { runProgram } from "./process-runner.mjs";
 import { createZip } from "./zip.mjs";
 
-const HANDLER_SOURCE = path.join(path.dirname(fileURLToPath(import.meta.url)), "lambda-handler.cjs");
-
-/** Packages that must not be in the deployment package. */
-const FORBIDDEN_PACKAGES = ["@aws-lambda-powertools/logger", "@aws-lambda-powertools/tracer", "aws-xray-sdk-core"];
-
 const NPM_TIMEOUT_MS = 300000;
+
+/**
+ * What a suite says about its deployment package.
+ *
+ * @typedef {Object} BuildSpec
+ * @property {string} functionPackageName - `name` in the `package.json` of the function directory
+ * @property {string} handlerSource - Absolute path of the handler file, copied to `index.js`
+ * @property {string[]} installPackages - Package specs to install after the packed working tree, one `npm install` each
+ * @property {string[]} forbiddenPackages - Packages that must not be installed
+ * @property {(params: {functionDir: string, workDir: string, runProgram: typeof runProgram}) => Promise<{values: Object, failure: string|null}>} checkFix - Checks the installed package. `failure` is null when it holds the fix. `values` goes to `BuildInfo.fix`
+ */
 
 /**
  * Information recorded about the build, for the Setup results block.
@@ -29,10 +34,9 @@ const NPM_TIMEOUT_MS = 300000;
  * @property {string} zipPath - Path of the deployment package
  * @property {string} commit - Output of `git rev-parse --short HEAD`
  * @property {string} treeStatus - Output of `git status --short`
- * @property {number} markWarmCount - Lines with `markWarm` in the installed `MetricsHelper.js`
- * @property {number} lambdaInitCount - Lines with `lambda-init` in the installed `MetricsHelper.js`
  * @property {string} npmLs - Output of `npm ls @aws-lambda-powertools/metrics`
  * @property {string} metricsVersion - Installed `@aws-lambda-powertools/metrics` version
+ * @property {Object} fix - The `values` that `checkFix()` returned
  */
 
 async function collectFiles(root, directory, files) {
@@ -223,12 +227,13 @@ async function inStep(label, fn) {
  * @param {string} params.repoRoot - Repository root, where `npm pack` runs
  * @param {string} params.workDir - Empty temporary directory for the build
  * @param {(message: string) => void} params.log - Progress output
+ * @param {BuildSpec} params.build - What the suite installs and checks
  * @returns {Promise<BuildInfo>} Build information
- * @throws {Error} When a program fails, the fix is not in the package, or a forbidden package is installed
+ * @throws {Error} When a program fails, a forbidden package is installed, or `build.checkFix()` reports a failure. Nothing exists in AWS when this throws
  * @example
- * const info = await buildPackage({ repoRoot, workDir, log: console.log });
+ * const info = await buildPackage({ repoRoot, workDir, log: console.log, build });
  */
-export async function buildPackage({ repoRoot, workDir, log }) {
+export async function buildPackage({ repoRoot, workDir, log, build }) {
 	const functionDir = path.join(workDir, "function");
 	await fs.mkdir(functionDir, { recursive: true });
 
@@ -242,24 +247,23 @@ export async function buildPackage({ repoRoot, workDir, log }) {
 		return path.join(workDir, parsePackOutput(packed.stdout));
 	});
 
-	await fs.writeFile(path.join(functionDir, "package.json"), JSON.stringify({ name: "coldstart-verify-function", version: "1.0.0", private: true }, null, 2));
-	log("npm install of the tarball and @aws-lambda-powertools/metrics@^2");
+	await fs.writeFile(path.join(functionDir, "package.json"), JSON.stringify({ name: build.functionPackageName, version: "1.0.0", private: true }, null, 2));
+	log(`npm install of the tarball and ${build.installPackages.join(", ")}`);
 	await inStep("npm install of the tarball", () => runProgram("npm", ["install", "--no-audit", "--no-fund", tarball], { cwd: functionDir, timeoutMs: NPM_TIMEOUT_MS }));
-	await inStep("npm install of @aws-lambda-powertools/metrics@^2", () => runProgram("npm", ["install", "--no-audit", "--no-fund", "@aws-lambda-powertools/metrics@^2"], { cwd: functionDir, timeoutMs: NPM_TIMEOUT_MS }));
+	for (const spec of build.installPackages) {
+		await inStep(`npm install of ${spec}`, () => runProgram("npm", ["install", "--no-audit", "--no-fund", spec], { cwd: functionDir, timeoutMs: NPM_TIMEOUT_MS }));
+	}
 
-	for (const name of FORBIDDEN_PACKAGES) {
+	for (const name of build.forbiddenPackages) {
 		const present = await fs.stat(path.join(functionDir, "node_modules", ...name.split("/"))).then(() => true, () => false);
 		if (present) {
 			throw new Error(`${name} is installed in the deployment package. The verification needs a package without it`);
 		}
 	}
 
-	const helperPath = path.join(functionDir, "node_modules", "@63klabs", "cache-data", "src", "lib", "utils", "MetricsHelper.js");
-	const helper = await inStep("reading MetricsHelper.js from the installed package", () => fs.readFile(helperPath, "utf8"));
-	const markWarmCount = countLines(helper, "markWarm");
-	const lambdaInitCount = countLines(helper, "lambda-init");
-	if (markWarmCount !== 0 || lambdaInitCount < 1) {
-		throw new Error(`The package does not hold the fix: markWarm count ${markWarmCount} (expected 0), lambda-init count ${lambdaInitCount} (expected 1 or more)`);
+	const { values: fix, failure } = await build.checkFix({ functionDir, workDir, runProgram });
+	if (failure !== null && failure !== undefined) {
+		throw new Error(failure);
 	}
 
 	let npmLs;
@@ -270,7 +274,7 @@ export async function buildPackage({ repoRoot, workDir, log }) {
 	}
 	const metricsPackage = await inStep("reading the installed @aws-lambda-powertools/metrics package.json", async () => JSON.parse(await fs.readFile(path.join(functionDir, "node_modules", "@aws-lambda-powertools", "metrics", "package.json"), "utf8")));
 
-	await fs.copyFile(HANDLER_SOURCE, path.join(functionDir, "index.js"));
+	await fs.copyFile(build.handlerSource, path.join(functionDir, "index.js"));
 
 	const files = [];
 	await collectFiles(functionDir, functionDir, files);
@@ -279,5 +283,5 @@ export async function buildPackage({ repoRoot, workDir, log }) {
 	await fs.writeFile(zipPath, createZip(included));
 	log(`deployment package: ${included.length} files, ${(await fs.stat(zipPath)).size} bytes`);
 
-	return { zipPath, commit, treeStatus, markWarmCount, lambdaInitCount, npmLs, metricsVersion: metricsPackage.version };
+	return { zipPath, commit, treeStatus, npmLs, metricsVersion: metricsPackage.version, fix };
 }

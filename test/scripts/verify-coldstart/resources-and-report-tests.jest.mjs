@@ -15,7 +15,7 @@ import { CONDITIONS } from "../../../scripts/lib/verify-coldstart/conditions.mjs
 import { evaluateC1, evaluateC5 } from "../../../scripts/lib/verify-coldstart/evaluators.mjs";
 import { resourceNames } from "../../../scripts/lib/verify-coldstart/options.mjs";
 import { fence, rawBlocks, redact, renderReport, setupResultsBlock, summaryRows } from "../../../scripts/lib/verify-coldstart/report.mjs";
-import { isAccessDenied, missingAction } from "../../../scripts/lib/verify-coldstart/aws-cli.mjs";
+import { isAccessDenied, missingAction } from "../../../scripts/lib/verify-live/aws-cli.mjs";
 import { BASIC_EXECUTION_POLICY_ARN, cleanupProvisioned, cleanupRun, createFunction, createRole, isRolePropagationError, setEnvironment } from "../../../scripts/lib/verify-coldstart/resources.mjs";
 import { passingC1, passingC5 } from "./sample-data.mjs";
 

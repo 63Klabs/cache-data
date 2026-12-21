@@ -1,27 +1,27 @@
 /**
  * Option parsing, run ids and resource names for the ColdStart verification.
  *
+ * Binds the shared code of `scripts/lib/verify-live/options.mjs` to the prefix
+ * `coldstart-verify-`, the `--with-c6` flag and the alias `verify-pc`.
+ *
  * Pure module: no I/O. The random source of `generateRunId()` is injectable.
  *
  * @module scripts/lib/verify-coldstart/options
  */
 
-import { randomBytes } from "node:crypto";
+import {
+	ARCHITECTURES,
+	DEFAULT_OUT_DIR,
+	RUN_ID_PATTERN,
+	RUNTIMES,
+	generateRunId,
+	isValidRunId,
+	parseArgs as parseSharedArgs,
+	resourceNames as sharedResourceNames
+} from "../verify-live/options.mjs";
 import { ALIAS_NAME, RESOURCE_PREFIX } from "./conditions.mjs";
 
-/** A run id is 8 lowercase hexadecimal characters. */
-export const RUN_ID_PATTERN = /^[0-9a-f]{8}$/;
-
-/** Runtimes the script accepts. */
-export const RUNTIMES = Object.freeze(["nodejs22.x", "nodejs24.x"]);
-
-/** Architectures the script accepts. */
-export const ARCHITECTURES = Object.freeze(["x86_64", "arm64"]);
-
-/** Default output directory, relative to the working directory. */
-export const DEFAULT_OUT_DIR = "./.verify-output";
-
-const REGION_PATTERN = /^[a-z]{2}(-[a-z]+)+-\d$/;
+export { ARCHITECTURES, DEFAULT_OUT_DIR, RUN_ID_PATTERN, RUNTIMES, generateRunId, isValidRunId };
 
 /** Usage text printed by `--help` and after an option error. */
 export const USAGE = `Usage: node scripts/verify-coldstart.mjs [options]
@@ -63,30 +63,6 @@ Exit codes: 0 all required checks passed, 1 a check failed, 2 refused to start
  */
 
 /**
- * Check a run id.
- *
- * @param {unknown} value - Candidate run id
- * @returns {boolean} True for 8 lowercase hexadecimal characters
- * @example
- * isValidRunId("3fa9c01b"); // true
- */
-export function isValidRunId(value) {
-	return typeof value === "string" && RUN_ID_PATTERN.test(value);
-}
-
-/**
- * Generate a run id.
- *
- * @param {(size: number) => Buffer} [random] - Random byte source, for tests
- * @returns {string} 8 lowercase hexadecimal characters
- * @example
- * generateRunId().length; // 8
- */
-export function generateRunId(random = randomBytes) {
-	return random(4).toString("hex");
-}
-
-/**
  * Names of every resource of a run.
  *
  * @param {string} runId - A valid run id
@@ -96,20 +72,24 @@ export function generateRunId(random = randomBytes) {
  * resourceNames("3fa9c01b").functionName; // "coldstart-verify-3fa9c01b"
  */
 export function resourceNames(runId) {
-	if (!isValidRunId(runId)) {
-		throw new Error(`Invalid run id: ${String(runId)}`);
-	}
-	const name = `${RESOURCE_PREFIX}${runId}`;
-	return {
-		role: name,
-		functionName: name,
-		logGroup: `/aws/lambda/${name}`,
-		alias: ALIAS_NAME
-	};
+	return { ...sharedResourceNames(RESOURCE_PREFIX, runId), alias: ALIAS_NAME };
 }
 
-const VALUE_OPTIONS = new Set(["--region", "--profile", "--runtime", "--arch", "--out", "--cleanup"]);
-const FLAG_OPTIONS = new Set(["--with-c6", "--yes", "--dry-run", "--help"]);
+/** Flags of the ColdStart script besides the shared ones. */
+const SUITE_FLAGS = Object.freeze([{ name: "--with-c6", key: "withC6" }]);
+
+/**
+ * Checks that depend on more than one option.
+ *
+ * @param {Options} options - Parsed options
+ * @returns {string|null} Error text, or null
+ */
+function validateOptions(options) {
+	if (options.cleanup !== null && options.withC6) {
+		return "--cleanup cannot be combined with --with-c6";
+	}
+	return null;
+}
 
 /**
  * Parse command-line arguments.
@@ -124,91 +104,5 @@ const FLAG_OPTIONS = new Set(["--with-c6", "--yes", "--dry-run", "--help"]);
  * parseArgs(["--dry-run", "--region", "us-east-1"]).ok; // true
  */
 export function parseArgs(argv, env = {}) {
-	const options = {
-		help: false,
-		dryRun: false,
-		yes: false,
-		withC6: false,
-		region: null,
-		profile: null,
-		runtime: RUNTIMES[0],
-		arch: ARCHITECTURES[0],
-		out: DEFAULT_OUT_DIR,
-		cleanup: null
-	};
-	const values = {};
-
-	for (let index = 0; index < argv.length; index++) {
-		const token = argv[index];
-		if (typeof token !== "string" || !token.startsWith("--")) {
-			return { ok: false, error: `Unexpected argument: ${String(token)}` };
-		}
-		const equals = token.indexOf("=");
-		const name = equals === -1 ? token : token.slice(0, equals);
-
-		if (FLAG_OPTIONS.has(name)) {
-			if (equals !== -1) {
-				return { ok: false, error: `Option ${name} takes no value` };
-			}
-			if (name === "--with-c6") { options.withC6 = true; }
-			if (name === "--yes") { options.yes = true; }
-			if (name === "--dry-run") { options.dryRun = true; }
-			if (name === "--help") { options.help = true; }
-			continue;
-		}
-
-		if (VALUE_OPTIONS.has(name)) {
-			let value;
-			if (equals !== -1) {
-				value = token.slice(equals + 1);
-			} else {
-				value = argv[index + 1];
-				index++;
-			}
-			if (typeof value !== "string" || value === "" || value.startsWith("--")) {
-				return { ok: false, error: `Option ${name} needs a value` };
-			}
-			values[name] = value;
-			continue;
-		}
-
-		return { ok: false, error: `Unknown option: ${name}` };
-	}
-
-	if (values["--runtime"] !== undefined) {
-		if (!RUNTIMES.includes(values["--runtime"])) {
-			return { ok: false, error: `--runtime must be one of: ${RUNTIMES.join(", ")}` };
-		}
-		options.runtime = values["--runtime"];
-	}
-	if (values["--arch"] !== undefined) {
-		if (!ARCHITECTURES.includes(values["--arch"])) {
-			return { ok: false, error: `--arch must be one of: ${ARCHITECTURES.join(", ")}` };
-		}
-		options.arch = values["--arch"];
-	}
-	if (values["--region"] !== undefined) {
-		if (!REGION_PATTERN.test(values["--region"])) {
-			return { ok: false, error: `--region is not a valid AWS Region: ${values["--region"]}` };
-		}
-		options.region = values["--region"];
-	}
-	if (values["--profile"] !== undefined) {
-		options.profile = values["--profile"];
-	}
-	if (values["--out"] !== undefined) {
-		options.out = values["--out"];
-	}
-	if (values["--cleanup"] !== undefined) {
-		if (!isValidRunId(values["--cleanup"])) {
-			return { ok: false, error: "--cleanup needs a run id of 8 lowercase hexadecimal characters" };
-		}
-		options.cleanup = values["--cleanup"];
-	}
-	if (options.cleanup !== null && options.withC6) {
-		return { ok: false, error: "--cleanup cannot be combined with --with-c6" };
-	}
-
-	const regionFromEnv = [env.AWS_REGION, env.AWS_DEFAULT_REGION].find((value) => typeof value === "string" && REGION_PATTERN.test(value)) ?? null;
-	return { ok: true, options, regionFromEnv };
+	return parseSharedArgs(argv, env, { flags: SUITE_FLAGS, validate: validateOptions });
 }

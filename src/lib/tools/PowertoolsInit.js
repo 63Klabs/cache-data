@@ -326,7 +326,7 @@ function initLogger() {
 
 /**
  * Validate a CloudWatch metrics namespace string.
- * CloudWatch namespace rules: 1-256 characters, containing only alphanumeric characters,
+ * CloudWatch namespace rules: 1-255 characters, containing only alphanumeric characters,
  * hyphens, underscores, periods, forward slashes, and the @ symbol.
  * 
  * @param {string} namespace - The namespace string to validate
@@ -334,7 +334,7 @@ function initLogger() {
  * @private
  */
 function isValidNamespace(namespace) {
-	if (typeof namespace !== "string" || namespace.length === 0 || namespace.length > 256) {
+	if (typeof namespace !== "string" || namespace.length === 0 || namespace.length > 255) {
 		return false;
 	}
 	// CloudWatch namespace valid characters: alphanumeric, hyphens, underscores, periods,
@@ -353,7 +353,7 @@ function isValidNamespace(namespace) {
  * 1. POWERTOOLS_SERVICE_NAME environment variable (if set and non-empty)
  * 2. Default package name "@63klabs/cache-data"
  * 
- * Validates the namespace (1-256 chars, CloudWatch-valid characters).
+ * Validates the namespace (1-255 chars, CloudWatch-valid characters).
  * If validation fails or MetricsHelper construction fails, logs a warning and disables metrics.
  * 
  * Stores the instance in powertoolsState.metrics.instance for retrieval via getMetricsHelper().
@@ -366,9 +366,9 @@ function initMetrics() {
 		const serviceName = process.env.POWERTOOLS_SERVICE_NAME || defaultName;
 		const namespace = process.env.POWERTOOLS_METRICS_NAMESPACE || serviceName;
 
-		// Validate namespace (1-256 chars, CloudWatch-valid characters)
+		// Validate namespace (1-255 chars, CloudWatch-valid characters)
 		if (!isValidNamespace(namespace)) {
-			console.warn(`[WARN] PowertoolsInit.initMetrics: Invalid namespace "${namespace}" (must be 1-256 chars, alphanumeric/hyphens/underscores/periods/slashes/@). Metrics disabled.`);
+			console.warn(`[WARN] PowertoolsInit.initMetrics: Invalid namespace "${namespace}" (must be 1-255 chars, alphanumeric/hyphens/underscores/periods/slashes/@). Metrics disabled.`);
 			powertoolsState.metrics.enabled = false;
 			return;
 		}
@@ -704,23 +704,29 @@ class TestHarness {
  * -------------------------------------------------------------------------- */
 
 /**
- * Flush all buffered Powertools metrics for the current invocation.
+ * Publish the Powertools metrics stored since the last publish.
  * 
- * This function should be called at the end of each Lambda invocation to ensure
- * all buffered metrics are emitted. It is automatically called by Response.finalize(),
- * but can also be called manually for handlers that don't use the Response class.
+ * Response.finalize() calls this function. Handlers that do not use the Response
+ * class can call it at the end of each invocation.
  * 
- * This function never throws. If flush fails, a warning is logged and execution
- * continues normally.
+ * The first call in an execution environment turns batching on. From then on, cache
+ * reads, cache writes and endpoint requests are stored, and each call writes them as
+ * at most one EMF line per operation dimension value, plus one more each time a metric
+ * reaches 100 values. Before the first call, and always when AWS_LAMBDA_MAX_CONCURRENCY
+ * is set, each operation writes its own line and this function usually finds nothing
+ * to publish. A call with no stored metrics writes nothing.
+ * 
+ * Does nothing unless the Powertools metrics integration is active. Never throws: if
+ * publishing fails, a warning is logged and execution continues.
  * 
  * @returns {void}
  * @example
- * // At end of Lambda handler (if not using Response.finalize())
- * const { flushMetrics } = require("@63klabs/cache-data").tools;
+ * // At the end of a Lambda handler that does not use Response.finalize()
+ * const { tools } = require("@63klabs/cache-data");
  * 
  * exports.handler = async (event) => {
  *   // ... handler logic ...
- *   flushMetrics();
+ *   tools.flushMetrics();
  *   return result;
  * };
  */

@@ -72,7 +72,9 @@ const CLEARED_VARIABLES = [
 	// Read by the start-up ColdStart record (design.md F5) and by Powertools Metrics (design.md F9)
 	"AWS_LAMBDA_INITIALIZATION_TYPE",
 	"POWERTOOLS_DEV",
-	"POWERTOOLS_METRICS_DISABLED"
+	"POWERTOOLS_METRICS_DISABLED",
+	// Read once by the MetricsHelper constructor to choose Immediate or Batched publishing
+	"AWS_LAMBDA_MAX_CONCURRENCY"
 ];
 
 const SUMMARY_LINE_PATTERN = /^\[PowertoolsInit\] tracer=\S+ logger=(on|off) metrics=(on|off)$/;
@@ -101,7 +103,7 @@ function buildChildEnv(caseVariables) {
 /**
  * Run the child fixture once and parse its JSON document.
  *
- * @param {string} action - One of `load`, `flush`, `log`, `context`
+ * @param {string} action - One of `load`, `flush`, `log`, `context`, `batching`
  * @param {Object<string, string>} caseVariables - Variables the case sets
  * @returns {{ result: { state: { tracer: boolean, logger: boolean, metrics: boolean }, provider: string|null, hasLoggerBridge: boolean, hasMetricsHelper: boolean, powertoolsModulesLoaded: boolean }, lines: Array<string> }} Parsed child output
  */
@@ -246,6 +248,43 @@ describe("Powertools module load (subprocess)", () => {
 		// Metrics are on, so the flush reached the Powertools helper
 		expect(result.state.metrics).toBe(true);
 		expect(result.hasMetricsHelper).toBe(true);
+		expect(lines.filter((line) => line.includes("No application metrics to publish"))).toEqual([]);
+	}, JEST_TIMEOUT_MS);
+
+	it("Batching: publishes at each record call until the first flush, then at each flush", () => {
+		const { result, lines } = runChild("batching", {
+			CACHE_DATA_POWERTOOLS_METRICS: "true",
+			POWERTOOLS_SERVICE_NAME: "example-service"
+		});
+		expect(result.state.metrics).toBe(true);
+		expectSummary(lines, "[PowertoolsInit] tracer=none logger=off metrics=on");
+
+		const marker1 = lines.indexOf("[fixture] flush 1");
+		const marker2 = lines.indexOf("[fixture] flush 2");
+		expect(marker1).toBeGreaterThan(-1);
+		expect(marker2).toBeGreaterThan(marker1);
+
+		const emf = emfLines(lines);
+		const before = emf.filter((entry) => entry.index < marker1);
+		const between = emf.filter((entry) => entry.index > marker1 && entry.index < marker2);
+		const after = emf.filter((entry) => entry.index > marker2);
+
+		// Immediate mode: one document per record call, before the first flush
+		expect(before).toHaveLength(3);
+		before.forEach((entry, position) => {
+			expect(entry.value.operation).toBe("endpoint-request");
+			expect(entry.value.EndpointLatency).toBe([10, 20, 30][position]);
+		});
+
+		// The first flush has nothing stored, and the records after it are held
+		expect(between).toEqual([]);
+
+		// Batched mode: the second flush writes one document with the three later values
+		expect(after).toHaveLength(1);
+		expect(after[0].value.operation).toBe("endpoint-request");
+		expect(after[0].value.EndpointLatency).toEqual([40, 50, 60]);
+		expect(after[0].raw).toContain("\"operation\":\"endpoint-request\"");
+
 		expect(lines.filter((line) => line.includes("No application metrics to publish"))).toEqual([]);
 	}, JEST_TIMEOUT_MS);
 

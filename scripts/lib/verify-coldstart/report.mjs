@@ -1,49 +1,22 @@
 /**
- * Markdown report of a verification run.
+ * Markdown report of a ColdStart verification run.
  *
- * Pure: turns a model into text. The runner builds the model, and `verify-coldstart.mjs`
- * writes the text to disk.
+ * Pure: turns a model into text. Binds the shared code of
+ * `scripts/lib/verify-live/report.mjs` to the conditions C1 to C6, their Summary rows,
+ * the Setup results block and the raw outputs of each condition.
  *
  * @module scripts/lib/verify-coldstart/report
  */
 
-import { CONDITIONS } from "./conditions.mjs";
-import { initLinesText } from "./log-analysis.mjs";
+import { CONDITIONS, RESOURCE_PREFIX } from "./conditions.mjs";
+import { initLinesText } from "../verify-live/log-analysis.mjs";
+import { fence, redact, renderReport as renderSharedReport, summaryRow } from "../verify-live/report.mjs";
 
-/**
- * Replace the account id in text with a placeholder.
- *
- * @param {string} text - Text that may hold the account id
- * @param {string|null|undefined} accountId - The 12-digit account id
- * @returns {string} The text with every occurrence replaced by `<account-id>`
- * @example
- * redact("arn:aws:iam::123456789012:role/x", "123456789012"); // "arn:aws:iam::<account-id>:role/x"
- */
-export function redact(text, accountId) {
-	if (typeof accountId !== "string" || !/^\d{12}$/.test(accountId)) {
-		return String(text);
-	}
-	return String(text).split(accountId).join("<account-id>");
-}
+export { fence, redact };
 
-/**
- * Wrap text in a fenced code block that the text cannot close early.
- *
- * @param {string} text - Block content
- * @param {string} [language] - Fence language
- * @returns {string} The fenced block
- * @example
- * fence("a"); // "```text\na\n```"
- */
-export function fence(text, language = "text") {
-	const body = String(text).replace(/\n+$/, "");
-	const longest = Math.max(2, ...(body.match(/`+/g) ?? []).map((run) => run.length));
-	const marks = "`".repeat(longest + 1);
-	return `${marks}${language}\n${body}\n${marks}`;
-}
-
-function dateOf(isoString) {
-	return typeof isoString === "string" ? isoString.slice(0, 10) : "";
+/** Text of the Result cell of a condition that has no result. */
+function notRunResult(definition, model) {
+	return !definition.required && !model.withC6 ? "Skipped (--with-c6 not given)" : "Not run";
 }
 
 /**
@@ -61,18 +34,13 @@ function dateOf(isoString) {
  * summaryRows({ runId: "3fa9c01b", finishedAt: "2026-12-18T10:00:00Z", withC6: false, conditions: {} })[0];
  */
 export function summaryRows(model) {
-	return CONDITIONS.map((definition) => {
-		const ran = model.conditions[definition.id];
-		let result;
-		if (ran?.result) {
-			result = `${ran.result.status} (script run ${model.runId}, ${dateOf(model.finishedAt)})`;
-		} else if (!definition.required && !model.withC6) {
-			result = "Skipped (--with-c6 not given)";
-		} else {
-			result = "Not run";
-		}
-		return `| [${definition.id}](#${definition.anchor}) | ${definition.summary} | ${definition.required ? "Yes" : "No"} | ${result} |`;
-	});
+	return CONDITIONS.map((definition) => summaryRow({
+		definition,
+		ran: model.conditions[definition.id],
+		runId: model.runId,
+		finishedAt: model.finishedAt,
+		notRunText: notRunResult(definition, model)
+	}));
 }
 
 /**
@@ -155,35 +123,17 @@ export function rawBlocks(id, collected) {
 	}
 }
 
-function conditionSection(definition, entry) {
-	const lines = [`## ${definition.title}`, ""];
-	if (!entry) {
-		lines.push(definition.required ? "Not run." : "Not run (`--with-c6` was not given).", "");
-		return lines;
-	}
-	lines.push(`**Start time (UTC):** ${entry.startTime}`, "");
-	if (entry.error) {
-		lines.push(`**Error:** ${entry.error}`, "");
-	}
-	if (entry.result) {
-		lines.push(`**Result:** ${entry.result.status}`, "");
-		lines.push("| Check | Result | Detail |", "|-------|--------|--------|");
-		for (const item of entry.result.checks) {
-			lines.push(`| ${item.id} | ${item.pass ? "Pass" : "Fail"} | ${item.detail.replace(/\|/g, "\\|").replace(/\n/g, " ")} |`);
-		}
-		lines.push("");
-		for (const note of entry.result.notes) {
-			lines.push(`- Note: ${note}`);
-		}
-		if (entry.result.notes.length > 0) {
-			lines.push("");
-		}
-	}
-	for (const block of entry.raw ?? []) {
-		lines.push(`${block.label}:`, "", fence(block.text), "");
-	}
-	return lines;
-}
+/** The layout of the ColdStart report, for the shared `renderReport()`. */
+const LAYOUT = Object.freeze({
+	title: "ColdStart live-function verification",
+	scriptPath: "scripts/verify-coldstart.mjs",
+	resourcePrefix: RESOURCE_PREFIX,
+	conditions: CONDITIONS,
+	summaryRows,
+	setupBlock: (model) => setupResultsBlock({ ...model.setup, region: model.region, runtime: model.runtime, arch: model.arch }),
+	notRunStatus: (definition, model) => (!definition.required && !model.withC6 ? "Skipped" : "Not run"),
+	notRunText: (definition) => (definition.required ? "Not run." : "Not run (`--with-c6` was not given).")
+});
 
 /**
  * Render the Markdown report.
@@ -207,54 +157,5 @@ function conditionSection(definition, entry) {
  * const markdown = renderReport(model);
  */
 export function renderReport(model) {
-	const lines = [];
-	const verdict = model.exitCode === 0 ? "PASS" : "FAIL";
-	lines.push(`# ColdStart live-function verification: ${verdict}`, "");
-	lines.push(`- Run id: \`${model.runId}\``);
-	lines.push(`- Started (UTC): ${model.startedAt}`);
-	lines.push(`- Finished (UTC): ${model.finishedAt}`);
-	lines.push(`- Region: ${model.region}`);
-	lines.push(`- Runtime and architecture: ${model.runtime}, ${model.arch}`);
-	lines.push(`- Exit code: ${model.exitCode}`);
-	if (model.fatalError) {
-		lines.push(`- Run stopped on an error: ${model.fatalError}`);
-	}
-	lines.push("");
-
-	lines.push("## Verdict", "", "| Condition | Required | Result | Failed checks |", "|-----------|----------|--------|---------------|");
-	for (const definition of CONDITIONS) {
-		const entry = model.conditions[definition.id];
-		const status = entry?.result?.status ?? (!definition.required && !model.withC6 ? "Skipped" : "Not run");
-		const failed = (entry?.result?.checks ?? []).filter((item) => !item.pass).map((item) => item.id).join(", ");
-		lines.push(`| ${definition.id} | ${definition.required ? "Yes" : "No"} | ${status} | ${failed} |`);
-	}
-	lines.push("");
-
-	lines.push("## Summary rows", "", "Replace the rows of the Summary of results table in VERIFICATION.md with these:", "", fence(summaryRows(model).join("\n"), "markdown"), "");
-
-	lines.push("## Setup results", "");
-	if (model.setup) {
-		lines.push("Paste into the Setup results block of VERIFICATION.md:", "", fence(setupResultsBlock({ ...model.setup, region: model.region, runtime: model.runtime, arch: model.arch })), "");
-	} else {
-		lines.push("The build did not run, so there are no setup values.", "");
-	}
-
-	for (const definition of CONDITIONS) {
-		lines.push(...conditionSection(definition, model.conditions[definition.id]));
-	}
-
-	lines.push("## Cleanup", "");
-	if (!model.cleanup) {
-		lines.push("Nothing was created, so there was nothing to delete.", "");
-	} else {
-		for (const step of model.cleanup.steps) {
-			lines.push(`- ${step.status}: ${step.action} ${step.target}${step.detail ? ` (${step.detail})` : ""}`);
-		}
-		lines.push("");
-		if (!model.cleanup.ok) {
-			lines.push(`**Some deletions failed.** Run \`node scripts/verify-coldstart.mjs --cleanup ${model.runId} --region ${model.region}\` and check the console for leftovers named \`coldstart-verify-${model.runId}\`.`, "");
-		}
-	}
-
-	return redact(lines.join("\n"), model.accountId);
+	return renderSharedReport(model, LAYOUT);
 }
