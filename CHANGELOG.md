@@ -8,6 +8,9 @@ To report an issue, or to see proposed and upcoming enhancements, check out [63K
 
 Report all vulnerabilities under the [Security menu](https://github.com/63Klabs/cache-data/security/advisories) in the Cache-Data GitHub repository.
 
+## v1.4.3 (unreleased)
+
+
 ## v1.4.2 (2026-12-22)
 
 ### Security
