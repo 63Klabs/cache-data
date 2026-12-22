@@ -4,7 +4,7 @@
  * Adds the Region, the profile and JSON output to every call, and turns a failure
  * into an `AwsCliError` that holds the CLI's message.
  *
- * @module scripts/lib/verify-coldstart/aws-cli
+ * @module scripts/lib/verify-live/aws-cli
  */
 
 import { CommandError, runProgram } from "./process-runner.mjs";

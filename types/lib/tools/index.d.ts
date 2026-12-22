@@ -2383,8 +2383,12 @@ export function hashThisData(
 ): string;
 
 /**
- * Flushes buffered Powertools metrics. Response.finalize() calls it. Does nothing unless the
- * Powertools metrics integration is active, publishes only when metrics are stored, and never throws.
+ * Publishes the Powertools metrics stored since the last publish, as at most one EMF line per
+ * `operation` value. Response.finalize() calls it. The first call in an execution environment
+ * turns batching on, so later cache reads, cache writes and endpoint requests are written at the
+ * next call instead of one line each, except when AWS_LAMBDA_MAX_CONCURRENCY is set. Does nothing
+ * unless the Powertools metrics integration is active, writes nothing when no metrics are stored,
+ * and never throws.
  *
  * @example
  * tools.flushMetrics();

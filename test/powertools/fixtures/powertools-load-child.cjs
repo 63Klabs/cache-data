@@ -9,7 +9,12 @@
  * Records every line written to stdout and stderr while the package loads and acts, then
  * prints one JSON document `{ result, lines }` on stdout.
  *
- * Usage: node powertools-load-child.cjs <load|flush|log|context>
+ * Usage: node powertools-load-child.cjs <load|flush|log|context|batching>
+ *
+ * The `batching` action records three endpoint requests, pushes the marker
+ * `[fixture] flush 1`, calls `flushMetrics()`, records three more, pushes the marker
+ * `[fixture] flush 2` and calls `flushMetrics()` again. The markers go to the same list as
+ * the recorded output, so the parent can tell which EMF lines were written between them.
  *
  * The only argument read is the action name. An unknown or missing action runs `load`.
  * The parent test controls the child environment, so the module-load call of the Tools
@@ -19,7 +24,7 @@
 const path = require("node:path");
 
 const ROOT = path.resolve(__dirname, "../../..");
-const ACTIONS = new Set(["load", "flush", "log", "context"]);
+const ACTIONS = new Set(["load", "flush", "log", "context", "batching"]);
 
 // Fictitious Lambda context. No real account, function or request
 const EXAMPLE_CONTEXT = {
@@ -76,6 +81,20 @@ async function main() {
 		if (action === "context") {
 			tools.DebugAndLog.addLambdaContext(EXAMPLE_CONTEXT);
 			await tools.DebugAndLog.info("example context line");
+		}
+
+		if (action === "batching") {
+			const helper = internals.getMetricsHelper();
+			for (const durationMs of [10, 20, 30]) {
+				helper.recordEndpointRequest(durationMs, 200);
+			}
+			lines.push("[fixture] flush 1");
+			tools.flushMetrics();
+			for (const durationMs of [40, 50, 60]) {
+				helper.recordEndpointRequest(durationMs, 200);
+			}
+			lines.push("[fixture] flush 2");
+			tools.flushMetrics();
 		}
 
 		const marker = path.sep + "@aws-lambda-powertools" + path.sep;

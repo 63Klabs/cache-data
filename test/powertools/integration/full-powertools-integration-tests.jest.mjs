@@ -10,15 +10,32 @@
  * - MetricsHelper is active and emits metrics
  * - Cold start metric is recorded once at start-up for on-demand environments
  * 
+ * The metrics cases read the EMF documents that the real @aws-lambda-powertools/metrics writes to
+ * process.stdout, through test/powertools/helpers/emf-capture.mjs. Each of those cases starts after
+ * resetForTesting() and initPowertools() in beforeEach, so the helper is in Immediate mode (it has
+ * not flushed yet) and every record call writes one document.
+ *
+ * Setup (metrics cases):
+ * - POWERTOOLS_DEV and POWERTOOLS_METRICS_DISABLED are saved and cleared, because they change where
+ *   EMF goes
+ * - globalThis.awslambda is saved
+ * - process.stdout.write and process.stderr.write are captured
+ *
+ * Teardown:
+ * - process.env, globalThis.awslambda, the PowertoolsInit state and all spies are restored
+ *
  * Validates: Requirements 1.1, 5.4, 5.5, 5.6, 6.1, 6.2, 8.1, 8.2, 9.1, 9.3
+ * Spec 1-4-2-powertools-metrics-one-emf-document-is-written: 11.1, 11.5, 11.12
  */
 
 import { describe, it, expect, beforeEach, afterEach, jest } from "@jest/globals";
 import {
+	POWERTOOLS_ENV_VARS,
 	saveEnv,
 	restoreEnv,
 	clearPowertoolsEnv
 } from "../helpers/env-helper.mjs";
+import { installEmfCapture, valuesOf, metricNamesOf } from "../helpers/emf-capture.mjs";
 
 // Import the module under test
 const PowertoolsInit = await import("../../../src/lib/tools/PowertoolsInit.js");
@@ -31,6 +48,73 @@ const {
 	TestHarness
 } = PowertoolsInit.default || PowertoolsInit;
 const { resetForTesting } = TestHarness.getInternals();
+
+/**
+ * Environment variables that the metrics cases save, clear and restore. POWERTOOLS_DEV makes
+ * Powertools write through the global console, and POWERTOOLS_METRICS_DISABLED stops it writing.
+ * @type {string[]}
+ */
+const METRICS_ENV_NAMES = [...POWERTOOLS_ENV_VARS, "POWERTOOLS_DEV", "POWERTOOLS_METRICS_DISABLED"];
+
+/**
+ * Register hooks in the current describe block that capture the EMF documents written to
+ * process.stdout. The hooks save and clear the variables of METRICS_ENV_NAMES, save
+ * globalThis.awslambda, and install the capture. They restore the environment, awslambda, the
+ * PowertoolsInit state and all spies afterward.
+ *
+ * @param {Object} [options] - Options
+ * @param {boolean} [options.initialize=true] - Call initPowertools() in beforeEach, after the outer
+ * beforeEach has called resetForTesting(), so each case starts in Immediate mode
+ * @returns {{capture: function(): Object}} `capture()` returns the capture of the current case
+ */
+function useEmfCapture({ initialize = true } = {}) {
+	let metricsEnvSnapshot;
+	let originalAwslambda;
+	let currentCapture;
+
+	beforeEach(() => {
+		metricsEnvSnapshot = saveEnv(METRICS_ENV_NAMES);
+		// The outer beforeEach set CACHE_DATA_POWERTOOLS; keep it and clear the rest
+		const powertoolsFlag = process.env.CACHE_DATA_POWERTOOLS;
+		clearPowertoolsEnv(METRICS_ENV_NAMES);
+		process.env.CACHE_DATA_POWERTOOLS = powertoolsFlag;
+		originalAwslambda = { present: "awslambda" in globalThis, value: globalThis.awslambda };
+		jest.spyOn(console, "warn").mockImplementation(() => {});
+		jest.spyOn(console, "info").mockImplementation(() => {});
+		currentCapture = installEmfCapture();
+		if (initialize) {
+			resetForTesting();
+			initPowertools();
+			currentCapture.clear();
+		}
+	});
+
+	afterEach(() => {
+		restoreEnv(metricsEnvSnapshot);
+		if (originalAwslambda.present) {
+			globalThis.awslambda = originalAwslambda.value;
+		} else {
+			delete globalThis.awslambda;
+		}
+		resetForTesting();
+		jest.restoreAllMocks();
+	});
+
+	return {
+		capture: () => currentCapture
+	};
+}
+
+/**
+ * Unit of one metric in the CloudWatchMetrics directive of a document.
+ *
+ * @param {Object} document - A parsed EMF document
+ * @param {string} name - The metric name
+ * @returns {string|undefined} The unit, or undefined when the metric is not listed
+ */
+function unitOf(document, name) {
+	return document?._aws?.CloudWatchMetrics?.[0]?.Metrics?.find((metric) => metric.Name === name)?.Unit;
+}
 
 describe("Full Powertools Integration (all packages available)", () => {
 	let envSnapshot;
@@ -281,8 +365,9 @@ describe("Full Powertools Integration (all packages available)", () => {
 	});
 
 	describe("MetricsHelper integration", () => {
+		const emf = useEmfCapture();
+
 		it("should return an active MetricsHelper", () => {
-			initPowertools();
 			const metrics = getMetricsHelper();
 
 			expect(metrics).not.toBe(null);
@@ -290,174 +375,165 @@ describe("Full Powertools Integration (all packages available)", () => {
 		});
 
 		it("should have a non-null Metrics instance", () => {
-			initPowertools();
 			const metrics = getMetricsHelper();
 
 			expect(metrics.instance).not.toBe(null);
 		});
 
-		it("should emit CacheHit metric via Metrics instance", () => {
-			initPowertools();
+		it("should write one cache-read document with CacheHit and ReadLatency", () => {
 			const metrics = getMetricsHelper();
-
-			const metricsInstance = metrics.instance;
-			const addMetricSpy = jest.spyOn(metricsInstance, "addMetric");
-			const addDimensionSpy = jest.spyOn(metricsInstance, "addDimension");
-			const publishSpy = jest.spyOn(metricsInstance, "publishStoredMetrics");
 
 			metrics.recordCacheHit(45);
 
-			expect(addDimensionSpy).toHaveBeenCalledWith("operation", "cache-read");
-			expect(addMetricSpy).toHaveBeenCalledWith("CacheHit", expect.anything(), 1);
-			expect(addMetricSpy).toHaveBeenCalledWith("ReadLatency", expect.anything(), 45);
-			expect(publishSpy).toHaveBeenCalled();
+			const documents = emf.capture().documents();
+			expect(documents).toHaveLength(1);
+			const [document] = documents;
+			expect(document.operation).toBe("cache-read");
+			expect(document._aws.CloudWatchMetrics[0].Dimensions).toEqual([["service", "operation"]]);
+			expect(metricNamesOf(document).sort()).toEqual(["CacheHit", "ReadLatency"]);
+			expect(valuesOf(document, "CacheHit")).toEqual([1]);
+			expect(valuesOf(document, "ReadLatency")).toEqual([45]);
+			expect(unitOf(document, "CacheHit")).toBe("Count");
+			expect(unitOf(document, "ReadLatency")).toBe("Milliseconds");
 		});
 
-		it("should emit CacheMiss metric via Metrics instance", () => {
-			initPowertools();
+		it("should write one cache-read document with CacheMiss and ReadLatency", () => {
 			const metrics = getMetricsHelper();
-
-			const metricsInstance = metrics.instance;
-			const addMetricSpy = jest.spyOn(metricsInstance, "addMetric");
-			const addDimensionSpy = jest.spyOn(metricsInstance, "addDimension");
 
 			metrics.recordCacheMiss(120);
 
-			expect(addDimensionSpy).toHaveBeenCalledWith("operation", "cache-read");
-			expect(addMetricSpy).toHaveBeenCalledWith("CacheMiss", expect.anything(), 1);
-			expect(addMetricSpy).toHaveBeenCalledWith("ReadLatency", expect.anything(), 120);
+			const documents = emf.capture().documents();
+			expect(documents).toHaveLength(1);
+			const [document] = documents;
+			expect(document.operation).toBe("cache-read");
+			expect(metricNamesOf(document).sort()).toEqual(["CacheMiss", "ReadLatency"]);
+			expect(valuesOf(document, "CacheMiss")).toEqual([1]);
+			expect(valuesOf(document, "ReadLatency")).toEqual([120]);
 		});
 
-		it("should emit WriteLatency metric for cache write", () => {
-			initPowertools();
+		it("should write one cache-write document with WriteLatency", () => {
 			const metrics = getMetricsHelper();
-
-			const metricsInstance = metrics.instance;
-			const addMetricSpy = jest.spyOn(metricsInstance, "addMetric");
-			const addDimensionSpy = jest.spyOn(metricsInstance, "addDimension");
 
 			metrics.recordCacheWrite(78);
 
-			expect(addDimensionSpy).toHaveBeenCalledWith("operation", "cache-write");
-			expect(addMetricSpy).toHaveBeenCalledWith("WriteLatency", expect.anything(), 78);
+			const documents = emf.capture().documents();
+			expect(documents).toHaveLength(1);
+			const [document] = documents;
+			expect(document.operation).toBe("cache-write");
+			expect(metricNamesOf(document)).toEqual(["WriteLatency"]);
+			expect(valuesOf(document, "WriteLatency")).toEqual([78]);
 		});
 
-		it("should emit EndpointLatency metric for endpoint request", () => {
-			initPowertools();
+		it("should write one endpoint-request document with EndpointLatency", () => {
 			const metrics = getMetricsHelper();
-
-			const metricsInstance = metrics.instance;
-			const addMetricSpy = jest.spyOn(metricsInstance, "addMetric");
-			const addDimensionSpy = jest.spyOn(metricsInstance, "addDimension");
 
 			metrics.recordEndpointRequest(200, 200);
 
-			expect(addDimensionSpy).toHaveBeenCalledWith("operation", "endpoint-request");
-			expect(addMetricSpy).toHaveBeenCalledWith("EndpointLatency", expect.anything(), 200);
+			const documents = emf.capture().documents();
+			expect(documents).toHaveLength(1);
+			const [document] = documents;
+			expect(document.operation).toBe("endpoint-request");
+			expect(valuesOf(document, "EndpointLatency")).toEqual([200]);
 		});
 
-		it("should emit EndpointError metric when status >= 400", () => {
-			initPowertools();
+		it("should write EndpointError in the endpoint-request document when status >= 400", () => {
 			const metrics = getMetricsHelper();
-
-			const metricsInstance = metrics.instance;
-			const addMetricSpy = jest.spyOn(metricsInstance, "addMetric");
 
 			metrics.recordEndpointRequest(500, 503);
 
-			expect(addMetricSpy).toHaveBeenCalledWith("EndpointError", expect.anything(), 1);
+			const documents = emf.capture().documents();
+			expect(documents).toHaveLength(1);
+			expect(valuesOf(documents[0], "EndpointError")).toEqual([1]);
+			expect(valuesOf(documents[0], "EndpointLatency")).toEqual([500]);
 		});
 
-		it("should NOT emit EndpointError metric when status < 400", () => {
-			initPowertools();
+		it("should NOT write EndpointError when status < 400", () => {
 			const metrics = getMetricsHelper();
-
-			const metricsInstance = metrics.instance;
-			const addMetricSpy = jest.spyOn(metricsInstance, "addMetric");
 
 			metrics.recordEndpointRequest(100, 200);
 
-			const errorCalls = addMetricSpy.mock.calls.filter(
-				call => call[0] === "EndpointError"
-			);
-			expect(errorCalls).toHaveLength(0);
+			const documents = emf.capture().documents();
+			expect(documents).toHaveLength(1);
+			expect(metricNamesOf(documents[0])).not.toContain("EndpointError");
+			expect(valuesOf(documents[0], "EndpointError")).toEqual([]);
 		});
 
-		it("should emit metrics to stdout via publishStoredMetrics", () => {
-			initPowertools();
+		it("should write metrics to stdout when a record method is called", () => {
 			const metrics = getMetricsHelper();
-
-			const metricsInstance = metrics.instance;
-			const publishSpy = jest.spyOn(metricsInstance, "publishStoredMetrics");
 
 			metrics.recordCacheHit(30);
 
-			expect(publishSpy).toHaveBeenCalled();
+			expect(emf.capture().documents()).toHaveLength(1);
 		});
 
 		it("should flush metrics without throwing", () => {
-			initPowertools();
 			const metrics = getMetricsHelper();
 
-			const metricsInstance = metrics.instance;
-			const publishSpy = jest.spyOn(metricsInstance, "publishStoredMetrics");
+			// Immediate mode: the record call writes its document at once
+			metrics.recordCacheHit(30);
+			expect(emf.capture().documents()).toHaveLength(1);
+			emf.capture().clear();
 
-			// flush() publishes only when the store holds a metric (Requirement 7.1)
-			metricsInstance.addMetric("CacheHit", "Count", 1);
-
+			// The first flush() has nothing stored and writes nothing. It switches to Batched mode.
 			expect(() => metrics.flush()).not.toThrow();
-			expect(publishSpy).toHaveBeenCalled();
+			expect(emf.capture().documents()).toHaveLength(0);
+
+			// In Batched mode a record call stores the metrics and writes nothing
+			metrics.recordCacheHit(31);
+			expect(emf.capture().documents()).toHaveLength(0);
+
+			// The second flush() writes one document for the stored metrics
+			expect(() => metrics.flush()).not.toThrow();
+			const documents = emf.capture().documents();
+			expect(documents).toHaveLength(1);
+			expect(documents[0].operation).toBe("cache-read");
+			expect(valuesOf(documents[0], "CacheHit")).toEqual([1]);
+			expect(valuesOf(documents[0], "ReadLatency")).toEqual([31]);
 		});
 	});
 
 	describe("Cold start metric", () => {
-		it("should emit ColdStart metric on first call to recordColdStart", () => {
-			initPowertools();
-			const metrics = getMetricsHelper();
+		const emf = useEmfCapture();
 
-			const metricsInstance = metrics.instance;
-			const addMetricSpy = jest.spyOn(metricsInstance, "addMetric");
+		it("should write a ColdStart metric on first call to recordColdStart", () => {
+			const metrics = getMetricsHelper();
 
 			metrics.recordColdStart();
 
-			const coldStartCalls = addMetricSpy.mock.calls.filter(
-				call => call[0] === "ColdStart"
-			);
-			expect(coldStartCalls).toHaveLength(1);
-			expect(coldStartCalls[0][2]).toBe(1);
+			const documents = emf.capture().documents();
+			expect(documents).toHaveLength(1);
+			expect(valuesOf(documents[0], "ColdStart")).toEqual([1]);
 		});
 
-		it("should emit ColdStart metric only once across multiple calls", () => {
-			initPowertools();
+		it("should write a ColdStart metric only once across multiple calls", () => {
 			const metrics = getMetricsHelper();
 
-			const metricsInstance = metrics.instance;
-			const addMetricSpy = jest.spyOn(metricsInstance, "addMetric");
-
 			metrics.recordColdStart();
 			metrics.recordColdStart();
 			metrics.recordColdStart();
 
-			const coldStartCalls = addMetricSpy.mock.calls.filter(
-				call => call[0] === "ColdStart"
+			const coldStartDocuments = emf.capture().documents().filter(
+				(document) => metricNamesOf(document).includes("ColdStart")
 			);
-			expect(coldStartCalls).toHaveLength(1);
+			expect(coldStartDocuments).toHaveLength(1);
+			expect(emf.capture().documents()).toHaveLength(1);
 		});
 
-		it("should emit ColdStart with operation dimension lambda-init", () => {
-			initPowertools();
+		it("should write ColdStart with operation dimension lambda-init", () => {
 			const metrics = getMetricsHelper();
-
-			const metricsInstance = metrics.instance;
-			const addDimensionSpy = jest.spyOn(metricsInstance, "addDimension");
 
 			metrics.recordColdStart();
 
-			expect(addDimensionSpy).toHaveBeenCalledWith("operation", "lambda-init");
+			const [document] = emf.capture().documents();
+			expect(document.operation).toBe("lambda-init");
+			expect(document._aws.CloudWatchMetrics[0].Dimensions).toEqual([["service", "operation"]]);
 		});
 	});
 
 	describe("End-to-end integration flow", () => {
+		// Each case sets its own environment before initPowertools(), so the hooks do not initialize
+		const emf = useEmfCapture({ initialize: false });
+
 		it("should support full lifecycle: init → log → trace → metrics → flush", () => {
 			// Set up environment for full integration
 			process.env.POWERTOOLS_SERVICE_NAME = "integration-test-service";
@@ -485,23 +561,30 @@ describe("Full Powertools Integration (all packages available)", () => {
 			const provider = getActiveTracingProvider();
 			expect(provider.name).toBe("powertools-tracer");
 
-			// Metrics are emitted
+			// Metrics are written, one document per record call in Immediate mode
 			const metrics = getMetricsHelper();
 			expect(metrics.isActive).toBe(true);
-			const metricSpy = jest.spyOn(metrics.instance, "addMetric");
+			emf.capture().clear();
 			metrics.recordColdStart();
 			metrics.recordCacheHit(25);
 			metrics.recordEndpointRequest(150, 200);
 
-			// Verify metrics were emitted
-			const metricNames = metricSpy.mock.calls.map(call => call[0]);
-			expect(metricNames).toContain("ColdStart");
-			expect(metricNames).toContain("CacheHit");
-			expect(metricNames).toContain("ReadLatency");
-			expect(metricNames).toContain("EndpointLatency");
+			// Verify the documents that were written
+			const documents = emf.capture().documents();
+			expect(documents.map((document) => document.operation)).toEqual([
+				"lambda-init",
+				"cache-read",
+				"endpoint-request"
+			]);
+			expect(valuesOf(documents[0], "ColdStart")).toEqual([1]);
+			expect(valuesOf(documents[1], "CacheHit")).toEqual([1]);
+			expect(valuesOf(documents[1], "ReadLatency")).toEqual([25]);
+			expect(valuesOf(documents[2], "EndpointLatency")).toEqual([150]);
 
-			// Flush at end of invocation
+			// Flush at end of invocation: everything was written already, so nothing more is written
+			emf.capture().clear();
 			expect(() => metrics.flush()).not.toThrow();
+			expect(emf.capture().documents()).toHaveLength(0);
 		});
 
 		it("should use POWERTOOLS_SERVICE_NAME for Logger and Metrics", () => {

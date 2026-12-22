@@ -3,11 +3,12 @@
  *
  * No I/O. Input is data that `logs.mjs` collected from the AWS CLI.
  *
- * @module scripts/lib/verify-coldstart/log-analysis
+ * @module scripts/lib/verify-live/log-analysis
  */
 
 const STARTUP_PATTERN = /\[PowertoolsInit\] tracer=(\S+) logger=(\S+) metrics=(\S+)/;
 const START_REQUEST_PATTERN = /^START RequestId: (\S+)/;
+const REPORT_REQUEST_PATTERN = /^REPORT RequestId: (\S+)/;
 
 /**
  * One log event.
@@ -225,4 +226,85 @@ export function countFromRows(rows, field) {
 export function isSettled(collected, expectedInvocations) {
 	const reportsInStreams = collected.streams.reduce((sum, stream) => sum + analyzeStream(stream).reportCount, 0);
 	return reportsInStreams >= expectedInvocations && countFromRows(collected.queries.R, "reports") >= expectedInvocations;
+}
+/**
+ * The EMF documents of one invocation, with the request id that bounds them.
+ *
+ * @typedef {Object} InvocationSegment
+ * @property {string} requestId - Request id of the `START RequestId:` line
+ * @property {number} startIndex - Index of the `START` line in the stream
+ * @property {number} reportIndex - Index of the matching `REPORT RequestId:` line, or -1 when the stream has none
+ * @property {Array<{index: number, doc: Object}>} docs - EMF documents after the `START` line and before the `REPORT` line
+ */
+/**
+ * Split the EMF documents of one log stream by invocation.
+ *
+ * Documents before the first `START RequestId:` line belong to Init. A document
+ * between a `START` line and its `REPORT RequestId: <requestId>` line belongs to that
+ * invocation. When a stream has no `REPORT` line for an invocation, its documents run to the
+ * next `START` line or the end of the stream. Documents after a `REPORT` line and before the
+ * next `START` line belong to neither Init nor an invocation, so they are not returned.
+ *
+ * @param {LogStream} stream - The stream
+ * @returns {{init: Array<{index: number, doc: Object}>, invocations: InvocationSegment[]}} Init documents and one segment per `START` line, in stream order
+ * @example
+ * const { init, invocations } = segmentByInvocation(stream);
+ * invocations[0].docs.length; // EMF documents written during the first invocation
+ */
+export function segmentByInvocation(stream) {
+	const init = [];
+	const invocations = [];
+	let current = null;
+	const events = Array.isArray(stream?.events) ? stream.events : [];
+	events.forEach((event, index) => {
+		const message = typeof event?.message === "string" ? event.message : "";
+		const text = message.trimStart();
+		const start = START_REQUEST_PATTERN.exec(text);
+		if (start) {
+			current = { requestId: start[1], startIndex: index, reportIndex: -1, docs: [] };
+			invocations.push(current);
+			return;
+		}
+		const report = REPORT_REQUEST_PATTERN.exec(text);
+		if (report) {
+			if (current !== null && current.requestId === report[1] && current.reportIndex === -1) {
+				current.reportIndex = index;
+				current = null;
+			}
+			return;
+		}
+		const doc = parseEmfLine(message);
+		if (doc === null) {
+			return;
+		}
+		if (current !== null) {
+			current.docs.push({ index, doc });
+		} else if (invocations.length === 0) {
+			init.push({ index, doc });
+		}
+	});
+	return { init, invocations };
+}
+/**
+ * The number of values an EMF document holds for a metric.
+ *
+ * EMF writes a single value as a number and several values as an array.
+ *
+ * @param {Object|null|undefined} doc - An EMF document
+ * @param {string} name - Metric name
+ * @returns {number} The array length, 1 for a single value, 0 when the document has no value for the name
+ * @example
+ * valueCount({ ReadLatency: [12, 15, 9] }, "ReadLatency"); // 3
+ * valueCount({ CacheHit: 1 }, "CacheHit"); // 1
+ * valueCount({ CacheHit: 1 }, "CacheMiss"); // 0
+ */
+export function valueCount(doc, name) {
+	if (doc === null || typeof doc !== "object" || !Object.prototype.hasOwnProperty.call(doc, name)) {
+		return 0;
+	}
+	const value = doc[name];
+	if (Array.isArray(value)) {
+		return value.length;
+	}
+	return value === undefined || value === null ? 0 : 1;
 }

@@ -55,6 +55,7 @@
 
 const DebugAndLog = require("./tools/DebugAndLog.class.js");
 const ApiRequest = require("./tools/ApiRequest.class.js");
+const { runTracedOperation } = require("./utils/TracingProvider.js");
 
 /* Lazy-loaded Powertools helpers to avoid circular dependencies */
 let _powertoolsInit = null;
@@ -291,85 +292,74 @@ class Endpoint {
 
 		if (this.response === null) {
 
-			let subsegment = null;
 			const startTime = Date.now();
-
-			// send the call
+			let provider = null;
 			try {
+				provider = _getPowertoolsInit().getActiveTracingProvider();
+			} catch {
+				// Instrumentation errors never interrupt endpoint operations
+			}
 
-				// Open tracing subsegment for endpoint request
+			await runTracedOperation(provider, "endpoint-request", async (subsegment) => {
+
+				// send the call
 				try {
-					const provider = _getPowertoolsInit().getActiveTracingProvider();
-					if (provider) {
-						subsegment = provider.openSubsegment("endpoint-request");
+
+					DebugAndLog.debug("Sending call", this.request);
+					this.response = await this._call();                
+
+					// if it is not JSON we don't convert
+					try { 
+
+						let body = null;
+
+						if ( this.response.body !== "" && this.response.body !== null ) {
+							body = JSON.parse(this.response.body);
+						}
+
+						this.response.body = body;
+
+					} catch (error) {
+						DebugAndLog.debug("This isn't JSON so we'll keep as text and do nothing. This isn't a true error.");
 					}
-				} catch {
-					// Instrumentation errors never interrupt endpoint operations
-				}
-
-				DebugAndLog.debug("Sending call", this.request);
-				this.response = await this._call();                
-
-				// if it is not JSON we don't convert
-				try { 
-
-					let body = null;
-
-					if ( this.response.body !== "" && this.response.body !== null ) {
-						body = JSON.parse(this.response.body);
-					}
-
-					this.response.body = body;
 
 				} catch (error) {
-					DebugAndLog.debug("This isn't JSON so we'll keep as text and do nothing. This isn't a true error.");
-				}
-
-			} catch (error) {
-				// Record error on subsegment if available
-				try {
-					const provider = _getPowertoolsInit().getActiveTracingProvider();
-					if (provider && subsegment) {
-						provider.addError(error, subsegment);
+					// Record error on subsegment if available
+					try {
+						if (provider && subsegment) {
+							provider.addError(error, subsegment);
+						}
+					} catch {
+						// Instrumentation errors never interrupt endpoint operations
 					}
-				} catch {
-					// Instrumentation errors never interrupt endpoint operations
-				}
 
-				// Record EndpointError metric for exceptions
-				try {
-					const durationMs = Date.now() - startTime;
-					const metricsHelper = _getPowertoolsInit().getMetricsHelper();
-					if (metricsHelper && metricsHelper.isActive) {
-						metricsHelper.recordEndpointRequest(durationMs, 500);
-					}
-				} catch {
-					// Metrics errors never interrupt endpoint operations
-				}
-
-				DebugAndLog.error(`Error in call to remote endpoint (${this.request.note}): ${error.message}`, error.stack);
-			} finally {
-				// Record metrics and close subsegment (only if no exception was thrown)
-				if (this.response !== null) {
+					// Record EndpointError metric for exceptions
 					try {
 						const durationMs = Date.now() - startTime;
 						const metricsHelper = _getPowertoolsInit().getMetricsHelper();
 						if (metricsHelper && metricsHelper.isActive) {
-							metricsHelper.recordEndpointRequest(durationMs, this.response.statusCode || 0);
+							metricsHelper.recordEndpointRequest(durationMs, 500);
 						}
 					} catch {
 						// Metrics errors never interrupt endpoint operations
 					}
-				}
-				try {
-					const provider = _getPowertoolsInit().getActiveTracingProvider();
-					if (provider && subsegment) {
-						provider.closeSubsegment(subsegment);
+
+					DebugAndLog.error(`Error in call to remote endpoint (${this.request.note}): ${error.message}`, error.stack);
+				} finally {
+					// Record metrics (only if no exception was thrown)
+					if (this.response !== null) {
+						try {
+							const durationMs = Date.now() - startTime;
+							const metricsHelper = _getPowertoolsInit().getMetricsHelper();
+							if (metricsHelper && metricsHelper.isActive) {
+								metricsHelper.recordEndpointRequest(durationMs, this.response.statusCode || 0);
+							}
+						} catch {
+							// Metrics errors never interrupt endpoint operations
+						}
 					}
-				} catch {
-					// Instrumentation errors never interrupt endpoint operations
 				}
-			}
+			});
 
 		}
 			

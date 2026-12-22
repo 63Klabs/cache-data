@@ -7,10 +7,14 @@ import { TestHarness as MetricsTestHarness } from "../../../src/lib/utils/Metric
  * Property 14: Namespace Validation
  * 
  * For any string s used as a metrics namespace, the system SHALL accept s if and
- * only if 1 <= s.length <= 256 and s conforms to CloudWatch namespace character
+ * only if 1 <= s.length <= 255 and s conforms to CloudWatch namespace character
  * rules (alphanumeric, hyphens, underscores, periods, forward slashes, @ symbol).
  * 
- * **Validates: Requirements 10.5**
+ * The 1-255 limit is Property 6 (Namespace rule) of spec
+ * 1-4-2-powertools-metrics-one-emf-document-is-written. The expected value of
+ * every draw comes from an oracle written in this file, not from the validators.
+ * 
+ * **Validates: Requirements 8.1, 8.4, 11.1, 11.6, 11.9, 11.10, 11.11**
  */
 describe("Property 14: Namespace Validation", () => {
 
@@ -18,32 +22,41 @@ describe("Property 14: Namespace Validation", () => {
 	const { isValidNamespace: metricsIsValidNamespace } = MetricsTestHarness.getInternals();
 
 	/** Valid characters for CloudWatch namespaces */
-	const VALID_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./@";
+	const VALID_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-/@";
 
-	/** Arbitrary that generates valid namespace strings (1-256 chars, valid chars only) */
-	const validNamespaceArb = fc.string({
-		unit: fc.constantFrom(...VALID_CHARS.split("")),
-		minLength: 1,
-		maxLength: 256
+	/**
+	 * Candidate values: valid characters only, any characters, and runs of "a"
+	 * at the lengths around both ends of the 1-255 range.
+	 */
+	const candidate = fc.oneof(
+		fc.string({ unit: fc.constantFrom(...VALID_CHARS.split("")), minLength: 0, maxLength: 300 }),
+		fc.string({ maxLength: 300 }),
+		fc.constantFrom(0, 1, 254, 255, 256, 257).map((length) => "a".repeat(length))
+	);
+
+	/** Oracle for the namespace rule, written in the test. */
+	const oracle = (value) => value.length >= 1 && value.length <= 255 && /^[a-zA-Z0-9._\-/@]+$/.test(value);
+
+	describe("Namespace rule", () => {
+		/**
+		 * Both validators return the oracle's answer for every candidate.
+		 */
+		it("should return the oracle's answer from both validators for any candidate", () => {
+			fc.assert(
+				fc.property(
+					candidate,
+					(value) => {
+						const expected = oracle(value);
+						expect(metricsIsValidNamespace(value)).toBe(expected);
+						expect(isValidNamespace(value)).toBe(expected);
+					}
+				),
+				{ numRuns: 200 }
+			);
+		});
 	});
 
 	describe("Valid namespaces are accepted", () => {
-		/**
-		 * For any string of 1-256 characters composed only of valid CloudWatch
-		 * namespace characters, isValidNamespace returns true.
-		 */
-		it("should accept strings of 1-256 chars with only valid characters", () => {
-			fc.assert(
-				fc.property(
-					validNamespaceArb,
-					(namespace) => {
-						expect(isValidNamespace(namespace)).toBe(true);
-					}
-				),
-				{ numRuns: 100 }
-			);
-		});
-
 		it("should accept common namespace patterns", () => {
 			const commonNamespaces = fc.constantFrom(
 				"CacheData",
@@ -53,7 +66,7 @@ describe("Property 14: Namespace Validation", () => {
 				"my_namespace",
 				"app.metrics",
 				"a",
-				"A".repeat(256),
+				"A".repeat(255),
 				"my-app/v2.0/metrics",
 				"@scope/package-name"
 			);
@@ -63,6 +76,7 @@ describe("Property 14: Namespace Validation", () => {
 					commonNamespaces,
 					(namespace) => {
 						expect(isValidNamespace(namespace)).toBe(true);
+						expect(metricsIsValidNamespace(namespace)).toBe(true);
 					}
 				),
 				{ numRuns: 100 }
@@ -76,27 +90,7 @@ describe("Property 14: Namespace Validation", () => {
 		 */
 		it("should reject empty strings", () => {
 			expect(isValidNamespace("")).toBe(false);
-		});
-
-		/**
-		 * Strings longer than 256 characters are rejected.
-		 */
-		it("should reject strings longer than 256 characters", () => {
-			const tooLongNamespace = fc.string({
-				unit: fc.constantFrom(...VALID_CHARS.split("")),
-				minLength: 257,
-				maxLength: 512
-			});
-
-			fc.assert(
-				fc.property(
-					tooLongNamespace,
-					(namespace) => {
-						expect(isValidNamespace(namespace)).toBe(false);
-					}
-				),
-				{ numRuns: 100 }
-			);
+			expect(metricsIsValidNamespace("")).toBe(false);
 		});
 
 		/**
@@ -163,29 +157,6 @@ describe("Property 14: Namespace Validation", () => {
 		});
 	});
 
-	describe("Both implementations agree", () => {
-		/**
-		 * The isValidNamespace function in PowertoolsInit and MetricsHelper
-		 * produce the same result for any input.
-		 */
-		it("should produce identical results from PowertoolsInit and MetricsHelper", () => {
-			const anyString = fc.oneof(
-				fc.string({ minLength: 0, maxLength: 300 }),
-				fc.string({ unit: fc.constantFrom(...VALID_CHARS.split("")), minLength: 0, maxLength: 300 })
-			);
-
-			fc.assert(
-				fc.property(
-					anyString,
-					(input) => {
-						expect(isValidNamespace(input)).toBe(metricsIsValidNamespace(input));
-					}
-				),
-				{ numRuns: 100 }
-			);
-		});
-	});
-
 	describe("Boundary conditions", () => {
 		/**
 		 * Exactly 1 character (minimum valid length) is accepted if valid char.
@@ -205,13 +176,13 @@ describe("Property 14: Namespace Validation", () => {
 		});
 
 		/**
-		 * Exactly 256 characters (maximum valid length) is accepted if all valid chars.
+		 * Exactly 255 characters (maximum valid length, 1-255) is accepted if all valid chars.
 		 */
-		it("should accept strings of exactly 256 valid characters", () => {
+		it("should accept strings of exactly 255 valid characters", () => {
 			const exactMax = fc.string({
 				unit: fc.constantFrom(...VALID_CHARS.split("")),
-				minLength: 256,
-				maxLength: 256
+				minLength: 255,
+				maxLength: 255
 			});
 
 			fc.assert(
@@ -226,13 +197,13 @@ describe("Property 14: Namespace Validation", () => {
 		});
 
 		/**
-		 * Exactly 257 characters (one over max) is rejected even if all valid chars.
+		 * Exactly 256 characters (one over the 1-255 maximum) is rejected even if all valid chars.
 		 */
-		it("should reject strings of exactly 257 valid characters", () => {
+		it("should reject strings of exactly 256 valid characters", () => {
 			const oneOverMax = fc.string({
 				unit: fc.constantFrom(...VALID_CHARS.split("")),
-				minLength: 257,
-				maxLength: 257
+				minLength: 256,
+				maxLength: 256
 			});
 
 			fc.assert(

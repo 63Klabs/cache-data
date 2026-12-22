@@ -184,6 +184,70 @@ Options: `--region`, `--profile`, `--runtime nodejs22.x|nodejs24.x`, `--arch x86
 
 The report is written to `./.verify-output/<runId>/report.md`, which `.gitignore` excludes. Exit codes: `0` all required checks passed, `1` a check failed, `2` refused to start, `3` the run stopped on an error, `4` a deletion failed. Nothing the script creates is tagged. It finds its resources again by the exact name `coldstart-verify-<runId>`, so `--cleanup <runId>` needs no tag permission and exits with `0` when nothing is left. When a call is refused, it prints the missing action (for example `iam:AttachRolePolicy`) and the `--cleanup` command. See `.kiro/specs/1-4-2-powertools-metrics-coldstart-is-recorded-only-on/VERIFICATION.md` for the prerequisites, the AWS permissions and how to read the report.
 
+### Live-verification library (scripts/lib/verify-live/)
+
+The code that `verify-coldstart.mjs`, `verify-metrics-batching.mjs` and `verify-tracer-concurrency.mjs` share. Each script passes `runLiveVerification()` in `scripts/lib/verify-live/cli.mjs` a suite definition, and the library runs the same flow for each: options, preflight, Region, identity check, plan, confirmation, build, create, conditions, cleanup, report and exit code. The suite definition holds what differs between scripts: the resource prefix, the handler, the packages to install and the packages that must not be installed, the fix check, the conditions, the evaluators and the report. `assertSuite()` in `suite.mjs` stops a script that lacks a field before anything runs or is created. It is not part of the published package.
+
+The modules are:
+
+| Module | Content |
+|--------|---------|
+| `cli.mjs`, `suite.mjs` | The shared flow and the suite definition check |
+| `options.mjs` | Option parsing, run ids, resource names |
+| `plan.mjs`, `report.mjs` | Plan text helpers, report rendering and redaction |
+| `build.mjs`, `zip.mjs` | Package build and zip writer |
+| `resources.mjs`, `aws-cli.mjs`, `process-runner.mjs` | IAM and Lambda create and delete, AWS CLI wrapper, program runner |
+| `runner.mjs`, `poll.mjs` | Condition runner and polling |
+| `logs.mjs`, `log-analysis.mjs`, `metrics.mjs` | CloudWatch Logs queries, EMF line analysis, CloudWatch Metrics statistics |
+
+Every program runs through `runProgram()`, which uses `execFile` with an argument array and no shell. The library adds no dependency. A new suite names its role and function `cachedata-verify-<suite>-<runId>`, where `<runId>` is 8 lowercase hexadecimal characters, so `--cleanup <runId>` can find them again by name.
+
+A suite may also set `tracingMode` (`PassThrough` by default, `Active` to record X-Ray traces), `extraPolicyArns` (AWS managed policies attached to the role after `AWSLambdaBasicExecutionRole` and detached again by cleanup; `assertSuite()` refuses any other policy) and `build.versionPackage` (the package whose version the Setup results record, `@aws-lambda-powertools/metrics` by default). A suite that sets none of them runs exactly as before.
+
+The procedure for running a verification and the checklist for writing a new one are in [docs/technical/live-verification.md](../docs/technical/live-verification.md).
+
+### verify-metrics-batching.mjs
+
+One-command live-function verification that a function with the Powertools metrics integration on writes one EMF document per operation per flush (spec `1-4-2-powertools-metrics-one-emf-document-is-written`, conditions M1 to M6). It makes real AWS calls: it creates a throwaway IAM role and Lambda function named `cachedata-verify-metrics-<runId>`, runs the conditions, writes a Markdown report, and deletes everything it created. It creates no DynamoDB table and no S3 bucket. The function is pointed at the name `cachedata-verify-metrics-<runId>-cache`, which is never created. It is not part of the published package.
+
+A condition's checks use only the new log streams that hold one of the condition's invocations, and the Logs Insights rows of those streams. A stream of an environment that received none of them, such as one Lambda started with an earlier condition's settings, is named in a note of the report and not checked.
+
+#### Usage
+
+```bash
+# Show the plan. Makes no AWS call
+node scripts/verify-metrics-batching.mjs --dry-run --region us-east-1
+
+# Run M1 to M6 (takes about 25 to 45 minutes, because CloudWatch needs time to ingest)
+node scripts/verify-metrics-batching.mjs --region us-east-1
+
+# Delete resources that a failed run left behind
+node scripts/verify-metrics-batching.mjs --cleanup <runId> --region us-east-1
+```
+
+Options: `--region`, `--profile`, `--runtime nodejs22.x|nodejs24.x`, `--arch x86_64|arm64`, `--out <dir>`, `--yes`, `--dry-run`, `--cleanup <runId>`, `--help`. The script has no `--with-c6` option. An unknown option or an invalid value prints the usage and exits with `2`. `--cleanup` accepts only a run id of 8 lowercase hexadecimal characters, and checks it before any AWS CLI call.
+
+The report is written to `./.verify-output/<runId>/report.md`, with a `report.json` next to it, in the `--out` directory (default `./.verify-output`, which `.gitignore` excludes). When `--out` is inside the repository, Git must ignore it. Exit codes: `0` every check of M1 to M6 passed, `1` a check failed, a condition stopped on an error, or the account id survived redaction, `2` refused to start and nothing was created, `3` the run stopped on an error and deleted what it created, `4` a deletion failed, `130` and `143` after `SIGINT` and `SIGTERM`. Nothing the script creates is tagged. It finds its resources again by the exact name `cachedata-verify-metrics-<runId>`, so `--cleanup <runId>` needs no tag permission. See [VERIFICATION.md](../.kiro/specs/1-4-2-powertools-metrics-one-emf-document-is-written/VERIFICATION.md) for the prerequisites, the AWS permissions and how to read the report.
+
+### verify-tracer-concurrency.mjs
+
+One-command live-function verification that concurrent `cache-read`, `cache-write` and `endpoint-request` subsegments have the correct parent in X-Ray (spec `1-4-2-powertools-tracer-concurrent-cache-and-endpoint`, conditions T1 to T3). It makes real AWS calls: it creates a throwaway IAM role (with `AWSLambdaBasicExecutionRole` and `AWSXRayDaemonWriteAccess`) and a Lambda function with Active tracing named `cachedata-verify-tracer-<runId>`, runs two parallel `CacheableDataAccess.getData()` calls per invocation, reads each sampled invocation's trace with `aws xray batch-get-traces`, writes a Markdown report, and deletes the role, the function and the log group. It creates no DynamoDB table and no S3 bucket. X-Ray keeps the traces for 30 days and has no delete API. It is not part of the published package.
+
+#### Usage
+
+```bash
+# Show the plan. Makes no AWS call
+node scripts/verify-tracer-concurrency.mjs --dry-run --region us-east-1
+
+# Run T1 to T3 (takes about 10 to 20 minutes)
+node scripts/verify-tracer-concurrency.mjs --region us-east-1
+
+# Delete resources that a failed run left behind
+node scripts/verify-tracer-concurrency.mjs --cleanup <runId> --region us-east-1
+```
+
+Options and exit codes are those of `verify-metrics-batching.mjs`. The credentials also need `xray:BatchGetTraces`, and the attach and detach permissions must allow `AWSXRayDaemonWriteAccess`. See [VERIFICATION.md](../.kiro/specs/1-4-2-powertools-tracer-concurrent-cache-and-endpoint/VERIFICATION.md) for the prerequisites, the AWS permissions and how to read the report.
+
 ## Maintenance
 
 The validation script should be updated when:

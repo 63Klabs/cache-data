@@ -4,7 +4,7 @@
  * Writes deflate-compressed entries with Unix file modes. No Zip64: at most
  * 65535 entries and 4 GiB, far above a Lambda deployment package.
  *
- * @module scripts/lib/verify-coldstart/zip
+ * @module scripts/lib/verify-live/zip
  */
 
 import { deflateRawSync } from "node:zlib";

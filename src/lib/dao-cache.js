@@ -43,6 +43,7 @@ function _getPowertoolsInit() {
 /* for hashing and encrypting */
 const crypto = require("crypto"); // included by aws so don't need to add to package.json
 const TimeUtils = require("./utils/TimeUtils.class.js");
+const { runTracedOperation } = require("./utils/TracingProvider.js");
 
 /**
  * Basic S3 read/write for cache data. Provides low-level storage operations
@@ -785,71 +786,59 @@ class CacheData {
 		return new Promise(async (resolve) => {
 
 			let cache = this.format(syncedLater);
-			let subsegment = null;
 			const startTime = Date.now();
 
+			let provider = null;
 			try {
-				// Open tracing subsegment for cache read
+				provider = _getPowertoolsInit().getActiveTracingProvider();
+			} catch {
+				// Instrumentation errors never interrupt cache operations
+			}
+			await runTracedOperation(provider, "cache-read", async (subsegment) => {
 				try {
-					const provider = _getPowertoolsInit().getActiveTracingProvider();
-					if (provider) {
-						subsegment = provider.openSubsegment("cache-read");
+					const result = await DynamoDbCache.read(idHash);
+
+					/* if we have a cached object, provide it for evaluation */
+					/* NOTE: AWS-SDK seems to provide a hidden Item that is undefined? toString and stringify doesn't show it, 
+					but "Item" in result will be true. So we will do extensive testing to make compatible with both v2 and v3 */
+					if ( "Item" in result && typeof result.Item !== "undefined" && result.Item !== null ) { 
+						// hand the item over for processing
+						const cachedCopy = await this._process(idHash, result.Item);
+						cache = this.format(cachedCopy.expires, cachedCopy.body, cachedCopy.headers, cachedCopy.statusCode);
+						tools.DebugAndLog.debug(`Cached Item Processed: ${idHash}`);
+					} else {
+						tools.DebugAndLog.debug(`No cache found for ${idHash}`);
 					}
-				} catch {
-					// Instrumentation errors never interrupt cache operations
-				}
 
-				const result = await DynamoDbCache.read(idHash);
-
-				/* if we have a cached object, provide it for evaluation */
-				/* NOTE: AWS-SDK seems to provide a hidden Item that is undefined? toString and stringify doesn't show it, 
-				but "Item" in result will be true. So we will do extensive testing to make compatible with both v2 and v3 */
-				if ( "Item" in result && typeof result.Item !== "undefined" && result.Item !== null ) { 
-					// hand the item over for processing
-					const cachedCopy = await this._process(idHash, result.Item);
-					cache = this.format(cachedCopy.expires, cachedCopy.body, cachedCopy.headers, cachedCopy.statusCode);
-					tools.DebugAndLog.debug(`Cached Item Processed: ${idHash}`);
-				} else {
-					tools.DebugAndLog.debug(`No cache found for ${idHash}`);
-				}
-
-			} catch (error) {
-				// Record error on subsegment if available
-				try {
-					const provider = _getPowertoolsInit().getActiveTracingProvider();
-					if (provider && subsegment) {
-						provider.addError(error, subsegment);
-					}
-				} catch {
-					// Instrumentation errors never interrupt cache operations
-				}
-				tools.DebugAndLog.error(`CacheData.read(${idHash}) failed ${error?.message || 'Unknown error'}`, error?.stack);
-			} finally {
-				// Record metrics and close subsegment
-				try {
-					const durationMs = Date.now() - startTime;
-					const metricsHelper = _getPowertoolsInit().getMetricsHelper();
-					if (metricsHelper && metricsHelper.isActive) {
-						const isHit = cache.cache.body !== null;
-						if (isHit) {
-							metricsHelper.recordCacheHit(durationMs);
-						} else {
-							metricsHelper.recordCacheMiss(durationMs);
+				} catch (error) {
+					// Record error on subsegment if available
+					try {
+						if (provider && subsegment) {
+							provider.addError(error, subsegment);
 						}
+					} catch {
+						// Instrumentation errors never interrupt cache operations
 					}
-				} catch {
-					// Metrics errors never interrupt cache operations
-				}
-				try {
-					const provider = _getPowertoolsInit().getActiveTracingProvider();
-					if (provider && subsegment) {
-						provider.closeSubsegment(subsegment);
+					tools.DebugAndLog.error(`CacheData.read(${idHash}) failed ${error?.message || 'Unknown error'}`, error?.stack);
+				} finally {
+					// Record metrics
+					try {
+						const durationMs = Date.now() - startTime;
+						const metricsHelper = _getPowertoolsInit().getMetricsHelper();
+						if (metricsHelper && metricsHelper.isActive) {
+							const isHit = cache.cache.body !== null;
+							if (isHit) {
+								metricsHelper.recordCacheHit(durationMs);
+							} else {
+								metricsHelper.recordCacheMiss(durationMs);
+							}
+						}
+					} catch {
+						// Metrics errors never interrupt cache operations
 					}
-				} catch {
-					// Instrumentation errors never interrupt cache operations
-				}
-				resolve(cache);
-			};
+				};
+			});
+			resolve(cache);
 			
 		});
 	};
@@ -897,141 +886,128 @@ class CacheData {
 		return new Promise(async (resolve) => {
 
 			const taskList = [];
-			let subsegment = null;
 			const startTime = Date.now();
 
+			let provider = null;
 			try {
-				// Open tracing subsegment for cache write
-				try {
-					const provider = _getPowertoolsInit().getActiveTracingProvider();
-					if (provider) {
-						subsegment = provider.openSubsegment("cache-write");
-					}
-				} catch {
-					// Instrumentation errors never interrupt cache operations
-				}
-
-				tools.DebugAndLog.debug(`Updating Cache for ${idHash} now:${syncedNow} | host:${host} | path:${path} | expires:${expires} | statusCode:${statusCode} | encrypt:${encrypt} ... `);
-
-				if( isNaN(expires) || expires < syncedNow ) {
-					expires = syncedNow + 300;
-				}
-
-				// lowercase all headers
-				headers = CacheData.lowerCaseKeys(headers);
-
-				// set etag
-				if ( !("etag" in headers) ) {
-					headers.etag = CacheData.generateEtag(idHash, body);
-				}
-
-				// set last modified
-				if ( !("last-modified" in headers) ) {
-					headers['last-modified'] = TimeUtils.generateInternetFormattedDate(syncedNow);
-				}
-
-				// set expires in header
-				if ( !("expires" in headers) ) {
-					headers['expires'] = TimeUtils.generateInternetFormattedDate(expires);
-				}
-		
-				cacheData = CacheData.format(expires, body, headers, statusCode);
-
-				const bodySize_kb = this.calculateKBytes(body);
-				let bodyToStore = body;
-
-				// if the endpoint policy is classified as private, encrypt
-				if ( encrypt ) {
-					tools.DebugAndLog.debug(`Policy for (${idHash}) data is classified as PRIVATE. Encrypting body...`);
-					bodyToStore = this._encrypt(body);
-				}
-
-				// create the (preliminary) cache record
-				let item = {
-					id_hash: idHash,
-					expires: expires,
-					purge_ts: (syncedNow + (this.#purgeExpiredCacheEntriesAfterXHours * 3600)),
-					data: { 
-						info: { 
-							expires: headers.expires,
-							host: host,
-							path: path,
-							classification: (encrypt ? CacheData.PRIVATE : CacheData.PUBLIC),
-							size_kb: bodySize_kb,
-							objInS3: false
-						},
-						headers: headers,
-						body: bodyToStore,
-						statusCode: statusCode
-					}
-				};
-
-				/*
-				DynamoDb has a limit of 400KB per item so we want to make sure
-				the Item does not take up that much space. Also, we want 
-				DynamoDb to run efficiently so it is best to only store smaller 
-				items there and move larger items into S3.
-
-				Any items larger than the max size we set will be stored over 
-				in S3.
-
-				What is the max size? It can be set in the Lambda Environment
-				Variables and discovering the proper balance will take some trials.
-				We don't want to constantly be calling S3, but we also don't want
-				to make DynamoDb too heavy either.
-
-				(In summary: Max Item size in DynamoDb is 400KB, and storing too many large
-				items can have a performance impact. However constantly calling
-				S3 also will have a performance impact.)
-				*/
-
-				// do the size check
-				if (bodySize_kb > this.#dynamoDbMaxCacheSize_kb) {
-					// over max size limit set in Lambda Environment Variables
-					taskList.push(S3Cache.write(idHash, JSON.stringify(item) )); // ADD_PROMISE_COLLECTION_HERE
-					// update the Item we will pass to DynamoDb
-					let preview = (typeof item.data.body === "string") ? item.data.body.slice(0,100)+"..." : "[---ENCRYPTED---]";
-					item.data.body = "ID: "+idHash+" PREVIEW: "+preview;
-					item.data.info.objInS3 = true; 
-				}
-				
-				taskList.push(DynamoDbCache.write(item)); // ADD_PROMISE_COLLECTION_HERE
-
-			} catch (error) {
-				// Record error on subsegment if available
-				try {
-					const provider = _getPowertoolsInit().getActiveTracingProvider();
-					if (provider && subsegment) {
-						provider.addError(error, subsegment);
-					}
-				} catch {
-					// Instrumentation errors never interrupt cache operations
-				}
-				tools.DebugAndLog.error(`CacheData.write for ${idHash} FAILED now:${syncedNow} | host:${host} | path:${path} | expires:${expires} | statusCode:${statusCode} | encrypt:${encrypt} failed. ${error?.message || 'Unknown error'}`, error?.stack);
-				cacheData = CacheData.format(0);
-			} finally {
-				await Promise.all(taskList);
-				// Record write latency metric
-				try {
-					const durationMs = Date.now() - startTime;
-					const metricsHelper = _getPowertoolsInit().getMetricsHelper();
-					if (metricsHelper && metricsHelper.isActive) {
-						metricsHelper.recordCacheWrite(durationMs);
-					}
-				} catch {
-					// Metrics errors never interrupt cache operations
-				}
-				// Close tracing subsegment
-				try {
-					const provider = _getPowertoolsInit().getActiveTracingProvider();
-					if (provider && subsegment) {
-						provider.closeSubsegment(subsegment);
-					}
-				} catch {
-					// Instrumentation errors never interrupt cache operations
-				}
-				resolve(cacheData); // ADD_PROMISE_COLLECTION_HERE
+				provider = _getPowertoolsInit().getActiveTracingProvider();
+			} catch {
+				// Instrumentation errors never interrupt cache operations
 			}
+			await runTracedOperation(provider, "cache-write", async (subsegment) => {
+				try {
+					tools.DebugAndLog.debug(`Updating Cache for ${idHash} now:${syncedNow} | host:${host} | path:${path} | expires:${expires} | statusCode:${statusCode} | encrypt:${encrypt} ... `);
+
+					if( isNaN(expires) || expires < syncedNow ) {
+						expires = syncedNow + 300;
+					}
+
+					// lowercase all headers
+					headers = CacheData.lowerCaseKeys(headers);
+
+					// set etag
+					if ( !("etag" in headers) ) {
+						headers.etag = CacheData.generateEtag(idHash, body);
+					}
+
+					// set last modified
+					if ( !("last-modified" in headers) ) {
+						headers['last-modified'] = TimeUtils.generateInternetFormattedDate(syncedNow);
+					}
+
+					// set expires in header
+					if ( !("expires" in headers) ) {
+						headers['expires'] = TimeUtils.generateInternetFormattedDate(expires);
+					}
+		
+					cacheData = CacheData.format(expires, body, headers, statusCode);
+
+					const bodySize_kb = this.calculateKBytes(body);
+					let bodyToStore = body;
+
+					// if the endpoint policy is classified as private, encrypt
+					if ( encrypt ) {
+						tools.DebugAndLog.debug(`Policy for (${idHash}) data is classified as PRIVATE. Encrypting body...`);
+						bodyToStore = this._encrypt(body);
+					}
+
+					// create the (preliminary) cache record
+					let item = {
+						id_hash: idHash,
+						expires: expires,
+						purge_ts: (syncedNow + (this.#purgeExpiredCacheEntriesAfterXHours * 3600)),
+						data: { 
+							info: { 
+								expires: headers.expires,
+								host: host,
+								path: path,
+								classification: (encrypt ? CacheData.PRIVATE : CacheData.PUBLIC),
+								size_kb: bodySize_kb,
+								objInS3: false
+							},
+							headers: headers,
+							body: bodyToStore,
+							statusCode: statusCode
+						}
+					};
+
+					/*
+					DynamoDb has a limit of 400KB per item so we want to make sure
+					the Item does not take up that much space. Also, we want 
+					DynamoDb to run efficiently so it is best to only store smaller 
+					items there and move larger items into S3.
+
+					Any items larger than the max size we set will be stored over 
+					in S3.
+
+					What is the max size? It can be set in the Lambda Environment
+					Variables and discovering the proper balance will take some trials.
+					We don't want to constantly be calling S3, but we also don't want
+					to make DynamoDb too heavy either.
+
+					(In summary: Max Item size in DynamoDb is 400KB, and storing too many large
+					items can have a performance impact. However constantly calling
+					S3 also will have a performance impact.)
+					*/
+
+					// do the size check
+					if (bodySize_kb > this.#dynamoDbMaxCacheSize_kb) {
+						// over max size limit set in Lambda Environment Variables
+						taskList.push(S3Cache.write(idHash, JSON.stringify(item) )); // ADD_PROMISE_COLLECTION_HERE
+						// update the Item we will pass to DynamoDb
+						let preview = (typeof item.data.body === "string") ? item.data.body.slice(0,100)+"..." : "[---ENCRYPTED---]";
+						item.data.body = "ID: "+idHash+" PREVIEW: "+preview;
+						item.data.info.objInS3 = true; 
+					}
+				
+					taskList.push(DynamoDbCache.write(item)); // ADD_PROMISE_COLLECTION_HERE
+
+				} catch (error) {
+					// Record error on subsegment if available
+					try {
+						if (provider && subsegment) {
+							provider.addError(error, subsegment);
+						}
+					} catch {
+						// Instrumentation errors never interrupt cache operations
+					}
+					tools.DebugAndLog.error(`CacheData.write for ${idHash} FAILED now:${syncedNow} | host:${host} | path:${path} | expires:${expires} | statusCode:${statusCode} | encrypt:${encrypt} failed. ${error?.message || 'Unknown error'}`, error?.stack);
+					cacheData = CacheData.format(0);
+				} finally {
+					await Promise.all(taskList);
+					// Record write latency metric
+					try {
+						const durationMs = Date.now() - startTime;
+						const metricsHelper = _getPowertoolsInit().getMetricsHelper();
+						if (metricsHelper && metricsHelper.isActive) {
+							metricsHelper.recordCacheWrite(durationMs);
+						}
+					} catch {
+						// Metrics errors never interrupt cache operations
+					}
+				}
+			});
+			resolve(cacheData); // ADD_PROMISE_COLLECTION_HERE
 		});
 		
 

@@ -11,25 +11,52 @@
  */
 
 /**
+ * Create a mock subsegment object.
+ * 
+ * @private
+ * @param {string} name - Subsegment name
+ * @returns {{name: string, close: function(): void, addError: function(): void, parent: Object}} Mock subsegment
+ * @example
+ * const subsegment = createMockSubsegment("cache-read");
+ * subsegment.close();
+ */
+function createMockSubsegment(name) {
+	return {
+		name,
+		close: () => {},
+		addError: () => {},
+		parent: {}
+	};
+}
+
+/**
  * Create a mock Tracer instance that mimics @aws-lambda-powertools/tracer.
+ * 
+ * The mock Tracer instance has a `provider` object with a `captureAsyncFunc(name, fcn)`
+ * method. It calls `fcn` once with a mock subsegment named `name` and returns the result
+ * of `fcn`. It does not call `setSegment()`.
  * 
  * @returns {{Tracer: Function, mockTracer: Object}} Mock Tracer class and instance
  * @example
  * const { Tracer, mockTracer } = createMockTracer();
  * // mockTracer has all methods available for assertion
  * expect(mockTracer.captureAWSv3Client).toBeDefined();
+ * 
+ * @example
+ * const { Tracer } = createMockTracer();
+ * const tracer = new Tracer();
+ * const result = await tracer.provider.captureAsyncFunc("cache-read", async (subsegment) => subsegment.name);
+ * // result === "cache-read"
  */
 export function createMockTracer() {
 	const mockTracer = {
 		captureAWSv3Client: (client) => client,
 		getSegment: () => ({
-			addNewSubsegment: (name) => ({
-				name,
-				close: () => {},
-				addError: () => {},
-				parent: {}
-			})
+			addNewSubsegment: (name) => createMockSubsegment(name)
 		}),
+		provider: {
+			captureAsyncFunc: (name, fcn) => fcn(createMockSubsegment(name))
+		},
 		setSegment: () => {},
 		addAnnotation: () => {},
 		addMetadata: () => {},

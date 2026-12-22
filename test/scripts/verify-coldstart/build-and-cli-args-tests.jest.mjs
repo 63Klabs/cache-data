@@ -13,13 +13,13 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AwsCli, AwsCliError } from "../../../scripts/lib/verify-coldstart/aws-cli.mjs";
-import { buildPackArgs, parsePackOutput } from "../../../scripts/lib/verify-coldstart/build.mjs";
-import { readNewStreams, runQuery } from "../../../scripts/lib/verify-coldstart/logs.mjs";
+import { AwsCli, AwsCliError } from "../../../scripts/lib/verify-live/aws-cli.mjs";
+import { buildPackArgs, parsePackOutput } from "../../../scripts/lib/verify-live/build.mjs";
+import { readNewStreams, runQuery } from "../../../scripts/lib/verify-live/logs.mjs";
 import { getColdStartDatapoints } from "../../../scripts/lib/verify-coldstart/metrics.mjs";
-import { CommandError } from "../../../scripts/lib/verify-coldstart/process-runner.mjs";
+import { CommandError } from "../../../scripts/lib/verify-live/process-runner.mjs";
 import { resourceNames } from "../../../scripts/lib/verify-coldstart/options.mjs";
-import { invokeOnce } from "../../../scripts/lib/verify-coldstart/runner.mjs";
+import { invokeOnce } from "../../../scripts/lib/verify-live/runner.mjs";
 import { cleanupProvisioned, createFunction, createRole } from "../../../scripts/lib/verify-coldstart/resources.mjs";
 
 const TARBALL = "63klabs-cache-data-1.4.2.tgz";

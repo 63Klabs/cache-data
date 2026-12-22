@@ -4,7 +4,7 @@
  * Every program the verification starts goes through here. No shell is spawned,
  * so no argument is interpreted as shell syntax.
  *
- * @module scripts/lib/verify-coldstart/process-runner
+ * @module scripts/lib/verify-live/process-runner
  */
 
 import { execFile } from "node:child_process";

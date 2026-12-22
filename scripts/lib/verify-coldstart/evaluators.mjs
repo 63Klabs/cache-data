@@ -20,7 +20,7 @@
  */
 
 import { CONDITIONS, SERVICE_NAME, STATE_ALL_OFF, STATE_METRICS_ON, getCondition } from "./conditions.mjs";
-import { analyzeStream, countFromRows, isEmptyCell, toNumber } from "./log-analysis.mjs";
+import { analyzeStream, countFromRows, isEmptyCell, toNumber } from "../verify-live/log-analysis.mjs";
 
 /**
  * Result of one check.
@@ -126,7 +126,7 @@ export function checkResponses(responses, expected) {
  * Each stream must have `INIT_START`, then the start-up line, then exactly one
  * `ColdStart` EMF line with `operation` `lambda-init`, then the first `START RequestId:`.
  *
- * @param {Array<import("./log-analysis.mjs").StreamAnalysis>} analyses - Stream analyses
+ * @param {Array<import("../verify-live/log-analysis.mjs").StreamAnalysis>} analyses - Stream analyses
  * @returns {Check} The check
  * @example
  * checkInitOrder([]).pass; // false
@@ -179,7 +179,7 @@ export function checkInitOrder(analyses) {
 /**
  * Check that no `ColdStart` line follows a `START RequestId:` line.
  *
- * @param {Array<import("./log-analysis.mjs").StreamAnalysis>} analyses - Stream analyses
+ * @param {Array<import("../verify-live/log-analysis.mjs").StreamAnalysis>} analyses - Stream analyses
  * @returns {Check} The check
  * @example
  * checkNoColdStartAfterStart([]).pass; // true

@@ -6,11 +6,11 @@
  * @module scripts/lib/verify-coldstart/plan
  */
 
+import { UNRESOLVED, environmentLine, invocationLine, renderCleanupPlan as renderSharedCleanupPlan, targetLines } from "../verify-live/plan.mjs";
 import { ALIAS_NAME, buildEnvironment, selectConditions } from "./conditions.mjs";
 import { resourceNames } from "./options.mjs";
 
-/** Printed in place of a value that the script only learns at run time. */
-export const UNRESOLVED = "<resolved at run time>";
+export { UNRESOLVED };
 
 /**
  * Render the plan of a verification run.
@@ -32,11 +32,7 @@ export function renderPlan({ options, runId, region, identity, reportPath }) {
 	lines.push("ColdStart live-function verification");
 	lines.push("");
 	lines.push("Target");
-	lines.push(`  Account:      ${identity ? identity.account : UNRESOLVED + " (aws sts get-caller-identity)"}`);
-	lines.push(`  Caller:       ${identity ? identity.arn : UNRESOLVED}`);
-	lines.push(`  Region:       ${region ?? UNRESOLVED}`);
-	lines.push(`  Profile:      ${options.profile ?? "(default credentials)"}`);
-	lines.push(`  Run id:       ${runId}`);
+	lines.push(...targetLines({ identity, region, profile: options.profile, runId }));
 	lines.push("");
 	lines.push("Resources the script will create in that account and Region");
 	lines.push(`  IAM role         ${names.role}   (only AWSLambdaBasicExecutionRole attached)`);
@@ -50,11 +46,9 @@ export function renderPlan({ options, runId, region, identity, reportPath }) {
 	lines.push("");
 	lines.push("Conditions");
 	for (const condition of conditions) {
-		const variables = Object.entries(buildEnvironment(condition)).map(([key, value]) => `${key}=${value}`).join(" ");
-		const how = condition.mode === "parallel" ? `${condition.invocations} at the same time` : `${condition.invocations} one after another`;
 		lines.push(`  ${condition.id}  ${condition.summary.replace(/`/g, "")}`);
-		lines.push(`      invocations: ${how}`);
-		lines.push(`      environment: ${variables}`);
+		lines.push(invocationLine(condition));
+		lines.push(environmentLine(buildEnvironment(condition)));
 	}
 	if (!options.withC6) {
 		lines.push("  C6 is not run (add --with-c6 to include it)");
@@ -81,19 +75,12 @@ export function renderPlan({ options, runId, region, identity, reportPath }) {
  * renderCleanupPlan({ runId: "3fa9c01b", region: "us-east-1", identity: null });
  */
 export function renderCleanupPlan({ runId, region, identity }) {
-	const names = resourceNames(runId);
-	return [
-		"ColdStart live-function verification: cleanup",
-		"",
-		`  Account:  ${identity ? identity.account : UNRESOLVED}`,
-		`  Region:   ${region ?? UNRESOLVED}`,
-		`  Run id:   ${runId}`,
-		"",
-		"Deletes these resources by their exact names, if they exist:",
-		`  Lambda function  ${names.functionName} (with its aliases, provisioned concurrency and versions)`,
-		`  Log group        ${names.logGroup}`,
-		`  IAM role         ${names.role} (after detaching AWSLambdaBasicExecutionRole)`,
-		"Nothing else is listed, scanned or deleted. A resource that is already gone is not an error.",
-		""
-	].join("\n");
+	return renderSharedCleanupPlan({
+		title: "ColdStart live-function verification: cleanup",
+		runId,
+		names: resourceNames(runId),
+		region,
+		identity,
+		functionNote: " (with its aliases, provisioned concurrency and versions)"
+	});
 }
