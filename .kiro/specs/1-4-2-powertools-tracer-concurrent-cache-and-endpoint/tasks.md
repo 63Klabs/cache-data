@@ -281,7 +281,7 @@ Ordering follows [design.md](design.md). This spec adds `captureOperation(name, 
     - If a check fails, stop and report it; do not start task 11
     - _Requirements: 11.1 to 11.4, 14.7_
 
-- [~] 10. **Optional, user-run, does not block the v1.4.2 release.** In a test-stage function with Active tracing, `@aws-lambda-powertools/tracer` installed and `CACHE_DATA_POWERTOOLS=true`, run two `CacheableDataAccess.getData()` calls under `Promise.all` in one invocation. In the X-Ray trace, record the parent of each `cache-read` subsegment and where each one's DynamoDB subsegments appear. Expected: both `cache-read` subsegments under the handler segment, each with its own DynamoDB subsegment inside. The automated tests in `test/powertools/` are the release gate. Result: _(filled in by the user)_
+- [x] 10. **Optional, user-run, does not block the v1.4.2 release.** In a test-stage function with Active tracing, `@aws-lambda-powertools/tracer` installed and `CACHE_DATA_POWERTOOLS=true`, run two `CacheableDataAccess.getData()` calls under `Promise.all` in one invocation. In the X-Ray trace, record the parent of each `cache-read` subsegment and where each one's DynamoDB subsegments appear. Expected: both `cache-read` subsegments under the handler segment, each with its own DynamoDB subsegment inside. The automated tests in `test/powertools/` are the release gate. Result: **Passed**, script run `a5fee056` on 2026-12-22 by Chad Kluck (us-east-2, nodejs22.x, x86_64, commit `0f485af`, `@aws-lambda-powertools/tracer` 2.37.0). T1, T2 and T3 passed. In every sampled trace, each `cache-read`, `cache-write` and `endpoint-request` subsegment is a child of the expected parent (the handler subsegment in T1, the Lambda function segment in T2), and each `cache-read` and `cache-write` holds its own DynamoDB subsegment tree. T3 created no package subsegment. Details are in [VERIFICATION.md](VERIFICATION.md). Run `e1f7c3b0` is not counted (see task 10.4)
   - **The agent must not mark task 10 complete, must not run it against live AWS infrastructure, must not call any `aws` command for it, and must not fill in the result.** Task 11 does not wait for it. Lambda Managed Instances is out of scope (D4)
   - _Requirements: 12.1 to 12.4_
   - [x] 10.1 Automation for the check (agent work, added at the user's request after task 11)
@@ -292,7 +292,8 @@ Ordering follows [design.md](design.md). This spec adds `captureOperation(name, 
     - The agent ran the script only with `--help` and `--dry-run` and called no `aws` command
   - [x] 10.2 Hand over to the tester
     - Command: `node scripts/verify-tracer-concurrency.mjs --region <region> --profile <profile>`, about 10 to 20 minutes, a few cents or less. Instructions and permissions: [VERIFICATION.md](VERIFICATION.md)
-  - [ ] 10.3 TESTER: run the command and record the results (the agent must not mark this item complete)
+  - [x] 10.3 TESTER: run the command and record the results (the agent must not mark this item complete)
+    - Done: run `a5fee056` by Chad Kluck, Passed. Results recorded in [VERIFICATION.md](VERIFICATION.md), and items 10 and 10.3 marked complete, by the agent at the tester's explicit request
     - Follow "How to run" in [VERIFICATION.md](VERIFICATION.md) in an AWS account that is not production, paste the report's blocks, set the Status line, and fill in the Result of task 10
     - If the script stops midway, run `node scripts/verify-tracer-concurrency.mjs --cleanup <runId> --region <region>`
     - Run `e1f7c3b0` does not count. It failed `dynamodb-inside` because of the evaluator defect that task 10.4 corrects. Use a new run made after task 10.4
