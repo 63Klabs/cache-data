@@ -98,35 +98,12 @@ function instrumentClient(client) {
 	if (initializeXRay() !== null) {
 		try {
 			return AWSXRay.captureAWSv3Client(client);
-		} catch (error) {
+		} catch {
 			return client;
 		}
 	}
 
 	return client;
-}
-
-/**
- * Capture HTTP/HTTPS using the active TracingProvider or direct AWSXRay.
- * 
- * Precedence:
- * 1. If a TracingProvider is available from PowertoolsInit, use provider.captureHttp()
- * 2. If AWSXRay is initialized (USE_XRAY is true), use AWSXRay.captureHTTPsGlobal() directly
- * 3. Otherwise, do nothing
- * 
- * Note: This is called during initializeXRay() for backwards compatibility.
- * When PowertoolsInit is active, it handles HTTP capture via the TracingProvider.
- * 
- * @private
- */
-function captureHttp() {
-	const provider = getTracingProvider();
-	if (provider) {
-		provider.captureHttp();
-		return;
-	}
-
-	// Direct AWSXRay capture is handled in initializeXRay() for backwards compatibility
 }
 
 /**
@@ -226,14 +203,6 @@ class AWS {
 	 * @private
 	 */
 	static #secretsSdk = null;
-
-	/**
-	 * @private
-	 * @returns {boolean} True if X-Ray is enabled and initialized
-	 */
-	static get #XRayOn() {
-		return initializeXRay() !== null;
-	}
 
 	constructor() {}
 
