@@ -1341,6 +1341,15 @@ export class ClientRequest extends RequestInfo {
 	/**
 	 * Initializes the ClientRequest class with validation configuration.
 	 *
+	 * `options.referrers` is the referrer allow-list: an array of hostnames, for example
+	 * `['example.com']`. A referrer is accepted when its hostname equals an entry or ends with
+	 * "." plus the entry, so `example.com` accepts `example.com` and `app.example.com` but not
+	 * `badexample.com`. The port is ignored. A leading dot in an entry is ignored. IP literals match
+	 * only an equal IP. An entry of `*` allows every referrer. Entries that are not usable
+	 * (not a string, empty, or not a hostname) are ignored with a warning, and a string given
+	 * instead of an array is treated as a one-item list. A missing or unparseable referrer is
+	 * rejected while an allow-list is set.
+	 *
 	 * @param options - Validation configuration options
 	 * @throws Error if options is not an object
 	 * @example
@@ -1362,11 +1371,32 @@ export class ClientRequest extends RequestInfo {
 	static info(): { referrerWhiteList: string[] };
 
 	/**
-	 * Gets the allowed referrers list.
+	 * Gets the allowed referrers list, as it was given to `init()`.
+	 *
+	 * The value is returned unchanged. Entries that `init()` ignored are still present, and
+	 * changing the returned array does not change which referrers are accepted. Use
+	 * `isAuthorizedReferrer()` to test a request.
 	 *
 	 * @returns Array of allowed referrer strings
+	 * @example
+	 * ClientRequest.init({ referrers: ['example.com'] });
+	 * ClientRequest.getReferrerWhiteList(); // ['example.com']
 	 */
 	static getReferrerWhiteList(): string[];
+
+	/**
+	 * Whether a referrer allow-list is set, meaning the `referrers` list does not contain `*`.
+	 *
+	 * When this returns true, `isAuthorizedReferrer()` must pass for the request to be valid, and
+	 * `Access-Control-Allow-Origin` is sent only for an accepted referrer.
+	 *
+	 * @returns false when the allow-list contains `*`, otherwise true
+	 * @example
+	 * if (ClientRequest.requiresValidReferrer()) {
+	 *   // Pass the ClientRequest to cache.generateResponseForAPIGateway()
+	 * }
+	 */
+	static requiresValidReferrer(): boolean;
 
 	/**
 	 * Gets the parameter validation configuration.
@@ -1388,6 +1418,10 @@ export class ClientRequest extends RequestInfo {
 	/**
 	 * Returns a structured validation result describing why the request passed or failed.
 	 *
+	 * A referrer failure reports status 401 with the messages `Forbidden` and `Unauthorized`,
+	 * not 403, because the Atlantis network template's CloudFront distribution rewrites 403 and
+	 * 404 responses to its landing page with status 200.
+	 *
 	 * @returns Validation reason object
 	 */
 	getValidationReason(): {
@@ -1395,6 +1429,28 @@ export class ClientRequest extends RequestInfo {
 		statusCode: number;
 		messages: string[];
 	};
+
+	/**
+	 * Whether the referrer of this request is on the `referrers` allow-list.
+	 *
+	 * The hostname of the `Referer` header (or the `Origin` header when there is no `Referer`)
+	 * must equal an entry or end with "." plus the entry. For the entry `example.com`,
+	 * `https://example.com/` and `https://app.example.com/` are accepted, while
+	 * `https://badexample.com/` and `https://example.com.evil.test/` are rejected. The port is
+	 * ignored. A leading dot in an entry is ignored. An IP literal matches only an equal IP.
+	 * Entries that are not usable are ignored. A missing or unparseable referrer is rejected
+	 * while an allow-list is set. Returns true for every request when the allow-list contains `*`.
+	 * Synchronous, never throws.
+	 *
+	 * @returns true when no allow-list is set, or when the referrer's hostname equals an entry or ends with "." plus the entry
+	 * @example
+	 * ClientRequest.init({ referrers: ['example.com'] });
+	 * const clientRequest = new ClientRequest(event, context);
+	 * if (!clientRequest.isAuthorizedReferrer()) {
+	 *   // Reject the request
+	 * }
+	 */
+	isAuthorizedReferrer(): boolean;
 
 	/**
 	 * Whether the request came through the CloudFront distribution that holds the ingress secret.

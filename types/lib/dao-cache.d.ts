@@ -503,10 +503,19 @@ export class Cache {
 	/**
 	 * Generate a complete HTTP response suitable for AWS API Gateway.
 	 *
+	 * While a referrer allow-list is set, `access-control-allow-origin` is the origin of an
+	 * accepted referrer, and is not sent for a rejected or missing one. Pass `clientRequest` so the
+	 * referrer can be checked; without it no `access-control-allow-origin` header is sent.
+	 *
 	 * @param parameters - Configuration parameters for the response
+	 * @param parameters.ifNoneMatch - If-None-Match header value from the client
+	 * @param parameters.ifModifiedSince - If-Modified-Since header value from the client
+	 * @param parameters.clientRequest - The request. Required for an `access-control-allow-origin` header while a referrer allow-list is set
 	 * @returns Complete HTTP response for API Gateway
+	 * @example
+	 * const response = cache.generateResponseForAPIGateway({ clientRequest });
 	 */
-	generateResponseForAPIGateway(parameters: { ifNoneMatch?: string; ifModifiedSince?: string }): { statusCode: string; headers: Record<string, string>; body: string | null };
+	generateResponseForAPIGateway(parameters: { ifNoneMatch?: string; ifModifiedSince?: string; clientRequest?: tools.ClientRequest }): { statusCode: string; headers: Record<string, string>; body: string | null };
 
 	/**
 	 * Get the Cache-Control header value.

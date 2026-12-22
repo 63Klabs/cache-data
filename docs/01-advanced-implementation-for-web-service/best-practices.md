@@ -238,7 +238,7 @@ const {tools: { ClientRequest }} = require('@63klabs/cache-data');
 // Enable referrer validation
 ClientRequest.init({
   validations: {
-    referrers: ['example.com'] // Only allow example.com and subdomains
+    referrers: ['example.com'] // Allows example.com and its subdomains, such as api.example.com
   }
 });
 

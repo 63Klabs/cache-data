@@ -371,10 +371,12 @@ When `routeExpirationInSeconds` is greater than 0 (the default is 0, which adds 
 
 The `finalize()` method:
 - Stringifies JSON bodies
-- Sets CORS headers based on referrer validation
+- Sets CORS headers: with a referrer allow-list, `Access-Control-Allow-Origin` is sent only for an accepted referrer
 - Sets cache control headers
 - Adds execution time header
 - Logs the response to CloudWatch
+
+With the default referrer list (`['*']`), `Access-Control-Allow-Origin` is `*`. When you set a referrer allow-list, `finalize()` sends `Referrer-Policy` and `Vary: Origin` on every response, but sends `Access-Control-Allow-Origin` only when the request's referrer is accepted. A rejected or missing referrer gets no `Access-Control-Allow-Origin` header. See [Referrer Validation](./request-validation.md#referrer-validation) for the matching rules.
 
 ```javascript
 const {tools: {ClientRequest, Response}} = require('@63klabs/cache-data');

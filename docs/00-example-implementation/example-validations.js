@@ -30,8 +30,9 @@
 
 /**
  * For Access and CORS, what domains listed in the 'Referers' header should
- * be allowed access. Can be all '*' or specific domains. Domain matching is
- * from right to left, so example.com would allow sub.example.com.
+ * be allowed access. Can be all '*' or specific domains. A referrer host is
+ * accepted when it equals an entry or is a subdomain of it, so example.com
+ * admits sub.example.com but not myexample.com.
  * @returns {Array<string>}
  * @example
  * ALLOWED_REFERRERS = ['*']; // allow all referrers

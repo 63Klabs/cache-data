@@ -43,6 +43,7 @@ function _getPowertoolsInit() {
 /* for hashing and encrypting */
 const crypto = require("crypto"); // included by aws so don't need to add to package.json
 const TimeUtils = require("./utils/TimeUtils.class.js");
+const ReferrerMatcher = require("./utils/ReferrerMatcher.class.js");
 const { runTracedOperation } = require("./utils/TracingProvider.js");
 
 /**
@@ -1307,6 +1308,7 @@ class Cache {
 	static #useInMemoryCache = false;
 	static #inMemoryCache = null;
 	static #inMemoryOnly = false;
+	static #hasWarnedMissingClientRequest = false; // one warning per module instance
 
 	#syncedNowTimestampInSeconds = 0; // consistent time base for calculations
 	#syncedLaterTimestampInSeconds = 0; // default expiration if not adjusted
@@ -2623,9 +2625,18 @@ class Cache {
 	 * If the client's ETag or Last-Modified matches the cached data, returns a
 	 * 304 Not Modified response with no body.
 	 * 
+	 * The `access-control-allow-origin` header depends on the referrer allow-list.
+	 * When no allow-list is set, the header is `*`. When an allow-list is set, the
+	 * header is never `*`: it carries the origin of the request when
+	 * `parameters.clientRequest` is given and its referrer is accepted, and is left
+	 * out when the referrer is rejected or `clientRequest` is not given (a warning
+	 * is logged once in that case). While an allow-list is set, `Origin` is added to
+	 * the `vary` header. This applies to 200 and 304 responses.
+	 * 
 	 * @param {Object} parameters Configuration parameters for the response
 	 * @param {string} [parameters.ifNoneMatch] The If-None-Match header value from the client request
 	 * @param {string} [parameters.ifModifiedSince] The If-Modified-Since header value from the client request
+	 * @param {tools.ClientRequest} [parameters.clientRequest] The request. Required for an `access-control-allow-origin` header while a referrer allow-list is set
 	 * @returns {{statusCode: string, headers: Object, body: string|null}} Complete HTTP response for API Gateway
 	 * @example
 	 * const cache = new Cache(connection, cacheProfile);
@@ -2637,19 +2648,33 @@ class Cache {
 	 * });
 	 * 
 	 * return response; // Return to API Gateway
+	 * 
+	 * @example
+	 * // With a referrer allow-list set, pass the request so the response carries
+	 * // a matching access-control-allow-origin header for an accepted referrer
+	 * const response = cache.generateResponseForAPIGateway({
+	 *   ifNoneMatch: event.headers['if-none-match'],
+	 *   ifModifiedSince: event.headers['if-modified-since'],
+	 *   clientRequest: REQ
+	 * });
 	 */
 	generateResponseForAPIGateway( parameters ) {
 
 		const ifNoneMatch = ( ("ifNoneMatch" in parameters) ? parameters.ifNoneMatch : null);
 		const ifModifiedSince = ( ("ifModifiedSince" in parameters) ? parameters.ifModifiedSince : null);
 
+		const requiresValidReferrer = tools.ClientRequest.requiresValidReferrer();
+
 		const response = this.getResponse(false);
 
 		const additionalHeaders = {
-            "access-control-allow-origin": "*", // we've already checked referer access, and since this can only list one host it presents issues if it can be used across a set of hosts
             "cache-control": this.getCacheControlHeaderValue(),
             "x-cprxy-data-source": this.getSourceStatus()
         };
+
+		if (!requiresValidReferrer) {
+			additionalHeaders["access-control-allow-origin"] = "*";
+		}
 
         // see if the client sent conditionals to elicit a 304 not modified and respond accordingly
         if ( 
@@ -2674,6 +2699,21 @@ class Cache {
 		}
 
 		response.headers = Object.assign(response.headers, additionalHeaders);
+
+		if (requiresValidReferrer) {
+			// >! With an allow-list set, never send "*": send the matching origin for an accepted referrer, or no header
+			const clientRequest = parameters.clientRequest;
+			let allowOrigin = null;
+			if (ReferrerMatcher.isClientRequestLike(clientRequest)) {
+				allowOrigin = ReferrerMatcher.accessControlAllowOrigin(clientRequest);
+			} else if (!Cache.#hasWarnedMissingClientRequest) {
+				Cache.#hasWarnedMissingClientRequest = true;
+				tools.DebugAndLog.warn("Cache.generateResponseForAPIGateway(): a referrer allow-list is set but parameters.clientRequest was not given, so access-control-allow-origin is not sent. Pass the ClientRequest: generateResponseForAPIGateway({ ifNoneMatch, ifModifiedSince, clientRequest }).");
+			}
+			// >! Remove any cached or retained ACAO header in any letter case before setting the computed value
+			ReferrerMatcher.setAllowOriginHeader(response.headers, "access-control-allow-origin", allowOrigin);
+			ReferrerMatcher.appendVaryOrigin(response.headers);
+		}
 
 		return response;
 
