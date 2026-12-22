@@ -87,6 +87,7 @@ Report all vulnerabilities under the [Security menu](https://github.com/63Klabs/
 - **`aws-xray-sdk-core` `^3.3.0` as an optional peer dependency** - npm now shows the supported range, and installs nothing for a function that does not trace. 3.3.0 is the first release with `captureAWSv3Client`, which cache-data calls. [Spec: 1-4-2-x-ray-tracing-turns-off-silently-when-aws-xray](.kiro/specs/1-4-2-x-ray-tracing-turns-off-silently-when-aws-xray/) addresses [#289](https://github.com/63klabs/cache-data/issues/289)
   - A function with `aws-xray-sdk-core` 2.x installed must upgrade to 3.3.0 or later. With npm 11, installing this release beside 2.x fails with `ERESOLVE` (conflicting peer dependency). SDK 2.x also has no `captureAWSv3Client`, so those functions record no AWS SDK subsegments today.
   - This release ships these changes as a PATCH. That departs from AGENTS.md section 2.2, as the other entries of this release do.
+- **`@aws-lambda-powertools/tracer` 2.36.0 to 2.37.0** - Development dependency. The optional peer dependency range stays `^2.0.0`, so functions with any 2.x Tracer installed are unaffected.
 
 ## v1.4.1 (2026-11-12)
 

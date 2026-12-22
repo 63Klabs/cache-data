@@ -17,3 +17,6 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # Keep existing ranges when they already allow the new release, so
+    # peerDependencies floors are not raised for consumers on a version bump.
+    versioning-strategy: increase-if-necessary
