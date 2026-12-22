@@ -5,6 +5,7 @@ const rssGenericResponse = require('./generic.response.rss');
 const xmlGenericResponse = require('./generic.response.xml');
 const textGenericResponse = require('./generic.response.text');
 const ClientRequest = require('./ClientRequest.class');
+const ReferrerMatcher = require('../utils/ReferrerMatcher.class');
 const DebugAndLog = require('./DebugAndLog.class');
 const { flushMetrics } = require('./PowertoolsInit');
 
@@ -1021,6 +1022,8 @@ class Response {
 	 * `errorExpirationInSeconds`). If neither header is pre-set by the application,
 	 * `finalize()` applies config-derived values as before.
 	 * 
+	 * When a referrer allow-list is set, `Access-Control-Allow-Origin` is sent only for an accepted referrer.
+	 * 
 	 * @returns {{statusCode: number, headers: Object, body: string}} Finalized response ready for Lambda return
 	 * @example
 	 * response.setStatusCode(200);
@@ -1085,8 +1088,10 @@ class Response {
 		try {
 			if (ClientRequest.requiresValidReferrer()) {
 				this.addHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+				// >! Vary: Origin is sent whether or not the referrer was accepted, so a shared cache can't serve one origin's response to another
 				this.addHeader("Vary", "Origin");
-				this.addHeader("Access-Control-Allow-Origin", `https://${this._clientRequest.getClientReferrer()}`);
+				// >! ACAO only for an accepted referrer, built from the parsed host. A rejected referrer gets no ACAO header
+				ReferrerMatcher.setAllowOriginHeader(this._headers, "Access-Control-Allow-Origin", ReferrerMatcher.accessControlAllowOrigin(this._clientRequest));
 			} else {
 				this.addHeader("Access-Control-Allow-Origin", "*");
 			}

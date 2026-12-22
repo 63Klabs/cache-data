@@ -5,6 +5,7 @@ const { safeClone } = require('./utils');
 const ValidationMatcher = require('../utils/ValidationMatcher.class');
 const ValidationExecutor = require('../utils/ValidationExecutor.class');
 const IngressVerifier = require('../utils/IngressVerifier.class');
+const ReferrerMatcher = require('../utils/ReferrerMatcher.class');
 
 // >! When CACHE_DATA_INGRESS_SECRET_NAME is a valid secret name, create and register the ingress secret readers
 // >! now so CachedParameterSecrets.prime() loads them. Does nothing when the variable is unset. Never throws.
@@ -415,6 +416,9 @@ class ClientRequest extends RequestInfo {
 		parameters: {}
 	};
 
+	/* Normalized copy of #validations.referrers. Built once per init() call. */
+	static #referrerRules = ReferrerMatcher.normalizeEntries(ClientRequest.#validations.referrers);
+
 	static #authenticationIsRequired = false; // is it a public API (no authentication required) or authenticated API? (if both, set to false and use authorizations and roles)
 	static #unauthenticatedAuthorizations = (ClientRequest.#authenticationIsRequired) ? ['none'] : ['all']; // change from 'all' if there is a mix of public and authenticated access
 	
@@ -569,7 +573,12 @@ class ClientRequest extends RequestInfo {
 	 * - Method-and-route: "METHOD:route" - Applies only to specific HTTP method and route
 	 * 
 	 * @param {Object} options - Configuration options
-	 * @param {Array<string>} [options.referrers] - Array of allowed referrers (use ['*'] for all)
+	 * @param {Array<string>} [options.referrers] - Array of allowed referrer hostnames (use ['*'] for all).
+	 *   A referrer is accepted when its hostname equals an entry or ends with "." plus the entry, so
+	 *   'example.com' accepts example.com and app.example.com but not evilexample.com. The port is ignored,
+	 *   a leading dot ('.example.com') accepts subdomains only, and an IP address matches only itself.
+	 *   An entry that is not a bare hostname is ignored with a warning. A string is read as a one-item list;
+	 *   any other value that is not an array accepts no referrer.
 	 * @param {Object} [options.parameters] - Parameter validation configuration
 	 * @param {Object} [options.parameters.pathParameters] - Path parameter validations
 	 * @param {Object} [options.parameters.queryStringParameters] - Query parameter validations
@@ -699,8 +708,10 @@ class ClientRequest extends RequestInfo {
 	 */
 	static init(options) {
 		if (typeof options === 'object') {
+			let referrersChanged = false;
 			if ('referrers' in options) {
 				ClientRequest.#validations.referrers = options.referrers;
+				referrersChanged = true;
 			}
 			if ('parameters' in options) {
 				ClientRequest.#validations.parameters = options.parameters;
@@ -710,10 +721,16 @@ class ClientRequest extends RequestInfo {
 			if ('validations' in options) {
 				if ('referrers' in options.validations) {
 					ClientRequest.#validations.referrers = options.validations.referrers;
+					referrersChanged = true;
 				}
 				if ('parameters' in options.validations) {
 					ClientRequest.#validations.parameters = options.validations.parameters;
 				}
+			}
+
+			// Rebuild the normalized allow-list once per call, after both blocks
+			if (referrersChanged) {
+				ClientRequest.#referrerRules = ReferrerMatcher.normalizeEntries(ClientRequest.#validations.referrers);
 			}
 		} else {
 			const errMsg = 'Application Configuration Error. Invalid options passed to ClientRequest.init(). Received:';
@@ -882,6 +899,11 @@ class ClientRequest extends RequestInfo {
 	 * 
 	 * A new object is returned on each call to prevent external mutation of
 	 * internal state.
+	 *
+	 * A referrer failure (a referrer that is not on the allow-list, or a missing one while an
+	 * allow-list is set) reports status 401 with the messages `Forbidden` and `Unauthorized`.
+	 * It does not use 403, because the Atlantis network template's CloudFront distribution
+	 * rewrites 403 and 404 responses to its landing page with status 200.
 	 * 
 	 * @returns {{ isValid: boolean, statusCode: number, messages: Array<string> }}
 	 *   A new object on each call containing:
@@ -1418,25 +1440,68 @@ class ClientRequest extends RequestInfo {
 		}
 	};
 
+	/**
+	 * Whether the referrer of this request is on the `referrers` allow-list.
+	 *
+	 * When the allow-list contains `*`, every request is accepted, including
+	 * a request with no referrer. Otherwise the referrer (the `Referer` header,
+	 * or the `Origin` header when there is no `Referer`) is parsed as a URL and
+	 * accepted only when its hostname equals an entry or ends with a dot followed
+	 * by the entry. With the entry `example.com`, `https://example.com/page` and
+	 * `https://app.example.com/page` are accepted, while `https://evilexample.com/`
+	 * and `https://example.com.example.net/` are rejected.
+	 *
+	 * - The port and the scheme are not compared. Only the hostname is.
+	 * - Case is ignored, and internationalized hostnames are compared in their
+	 *   punycode form.
+	 * - An entry with a leading dot, such as `.example.com`, accepts subdomains
+	 *   only, not `example.com` itself.
+	 * - An IP address entry, such as `127.0.0.1`, matches only that exact address.
+	 * - An entry that is not a bare hostname (for example one with a scheme, a path,
+	 *   a port or a wildcard) is ignored with a warning logged by `init()`.
+	 * - A string `referrers` is read as a one-item list. Any other value that is
+	 *   not an array accepts no referrer.
+	 * - While an allow-list is set, a missing, empty or unparseable referrer
+	 *   (including `Origin: null`) is rejected and the method returns `false`
+	 *   instead of throwing.
+	 *
+	 * @returns {boolean} `true` when no allow-list is set, or when the referrer is on the allow-list; otherwise `false`
+	 * @example
+	 * ClientRequest.init({ referrers: ['example.com'] });
+	 * const clientRequest = new ClientRequest(event, context);
+	 * if (!clientRequest.isAuthorizedReferrer()) {
+	 *   // Referer: https://evilexample.com/ lands here
+	 * }
+	 */
 	isAuthorizedReferrer() {
-		/* Check the array of valid referrers */
-		/* Check if the array includes a wildcard (*) OR if one of the whitelisted referrers matches the end of the referrer */
-		if (!ClientRequest.requiresValidReferrer()) {
-			// Wildcard (*) is in the list, allow all referrers
-			return true;
-		} else {
-			// Check if referrer matches one of the whitelisted referrers
-			for (let i = 0; i < ClientRequest.#validations.referrers.length; i++) {
-				if (this.getClientReferer().endsWith(ClientRequest.#validations.referrers[i])) {
-					return true;
-				}
+		try {
+			const rules = ClientRequest.#referrerRules;
+			if (rules.hasWildcard) {
+				// Wildcard (*) is in the list, allow all referrers
+				return true;
 			}
+			// >! Hostname match on the parsed referrer: equal to an entry or ending with "." + entry
+			return ReferrerMatcher.isAllowed(ReferrerMatcher.getParsedReferrer(this), rules.entries);
+		} catch (error) {
+			// >! Log the error name only, a message or stack could carry request data. Fail closed
+			DebugAndLog.error(`ClientRequest.isAuthorizedReferrer() failed, so the referrer is rejected: ${error?.name || 'Error'}`);
+			return false;
 		}
-		return false;
 	};
 
+	/**
+	 * Whether a `referrers` allow-list is set, meaning it does not contain `*`.
+	 * While this is `true`, a request is accepted only when
+	 * `isAuthorizedReferrer()` returns `true`.
+	 *
+	 * @returns {boolean} `false` when the allow-list contains `*`, otherwise `true`
+	 * @example
+	 * if (ClientRequest.requiresValidReferrer()) {
+	 *   // An allow-list is set
+	 * }
+	 */
 	static requiresValidReferrer() {
-		return !ClientRequest.#validations.referrers.includes('*');
+		return !ClientRequest.#referrerRules.hasWildcard;
 	};
 
 	hasNoAuthorization() {

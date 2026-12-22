@@ -213,10 +213,10 @@ describe("ClientRequest Validation Reason - Property-Based Tests", () => {
 
 	describe("Property 3: Referrer failure maps to 403", () => {
 		// Feature: enhance-invalid-request-messaging, Property 3: Referrer failure maps to 403
-		// Note: In the current implementation, an invalid referrer also causes
-		// hasNoAuthorization() to return true (since it checks isAuthorizedReferrer()),
-		// which means 401 takes priority over 403. The referrer failure still produces
-		// a "Forbidden" message, but the statusCode is 401 due to priority ordering.
+		// A referrer failure reports 401, not 403: hasNoAuthorization() is true when
+		// isAuthorizedReferrer() is false, and 401 outranks 403. This is intended. The
+		// Atlantis network template's CloudFront distribution rewrites 403 and 404 to its
+		// landing page with status 200, so a 403 would reach the browser as a 200.
 
 		it("for any event with invalid referrer, messages contain 'Forbidden'", () => {
 			fc.assert(

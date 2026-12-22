@@ -57,6 +57,8 @@ exports.handler = async (event, context) => {
 };
 ```
 
+The `referrers` option lists the hostnames allowed to call your API. Each entry also covers its subdomains, so `example.com` accepts `example.com` and `api.example.com`, but not `myexample.com`. See [Referrer Validation](../../01-advanced-implementation-for-web-service/request-validation.md#referrer-validation) for the full matching rules, the CORS headers sent in responses, and what an allow-list does and does not protect.
+
 ## Validation Priority Order
 
 When multiple validation rules could apply to a parameter, the system uses this priority order (highest to lowest):

@@ -9,8 +9,10 @@ const {tools: { ClientRequest }} = require('@63klabs/cache-data');
 
 ClientRequest.init({
   validations: {
-    // Allowed referrers (matches from right to left)
-    referrers: ['example.com', 'subdomain.example.com'],
+    // Allowed referrer hostnames. Each entry also covers its subdomains.
+    // Adding 'subdomain.example.com' next to 'example.com' would be redundant.
+    // See request-validation.md#referrer-validation for the matching rules.
+    referrers: ['example.com'],
     
     // Parameter validation functions
     parameters: {
