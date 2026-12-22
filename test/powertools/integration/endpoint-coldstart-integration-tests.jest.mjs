@@ -5,7 +5,7 @@
  * endpoint.getDataDirectFromURI()) makes no ColdStart record, on the first call
  * or on any later call, and that its other instrumentation is unchanged:
  * - one EndpointLatency metric with operation "endpoint-request" per call
- * - one openSubsegment("endpoint-request") and one closeSubsegment per call
+ * - one `endpoint-request` operation per call
  * - the returned object for a 200 response, a 503 response and a transport throw
  * - src/lib/dao-endpoint.js no longer holds the ColdStart tracking
  *
@@ -137,22 +137,24 @@ describe("Endpoint path makes no ColdStart record", () => {
 			expect(recorder.records.filter((record) => record.operation === "lambda-init")).toHaveLength(0);
 		});
 
-		it("should open one endpoint-request subsegment and close one per call", async () => {
+		it("should run one endpoint-request operation per call", async () => {
 			const fakeProvider = {
 				name: "fake",
-				openSubsegment: jest.fn(() => ({})),
+				captureOperation: jest.fn(async (_name, fn) => fn({})),
+				openSubsegment: jest.fn(),
 				closeSubsegment: jest.fn(),
 				addError: jest.fn()
 			};
 			powertoolsState.tracer.instance = fakeProvider;
 			for (let call = 1; call <= LATER_CALLS + 1; call++) {
 				await endpoint[functionName](CONNECTION);
-				expect(fakeProvider.openSubsegment).toHaveBeenCalledTimes(call);
-				expect(fakeProvider.closeSubsegment).toHaveBeenCalledTimes(call);
+				expect(fakeProvider.captureOperation).toHaveBeenCalledTimes(call);
 			}
-			for (const args of fakeProvider.openSubsegment.mock.calls) {
-				expect(args).toEqual(["endpoint-request"]);
+			for (const args of fakeProvider.captureOperation.mock.calls) {
+				expect(args[0]).toBe("endpoint-request");
 			}
+			expect(fakeProvider.openSubsegment).not.toHaveBeenCalled();
+			expect(fakeProvider.closeSubsegment).not.toHaveBeenCalled();
 			expect(fakeProvider.addError).not.toHaveBeenCalled();
 		});
 	});
