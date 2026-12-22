@@ -114,11 +114,15 @@ describe("plan", () => {
 describe("report", () => {
 	const verification = fs.readFileSync(VERIFICATION_PATH, "utf8");
 
-	it("renders Not run summary rows equal to the Summary of results table of VERIFICATION.md", () => {
+	it("renders summary rows with the same first three cells as the Summary of results table of VERIFICATION.md", () => {
+		// Compare only the Condition, What it checks and Required cells. The Result cell is
+		// written by the tester after a live run, so it differs from the "Not run" default.
 		const rows = summaryRows({ conditions: {}, runId: RUN_ID, finishedAt: "2026-12-22T10:00:00Z" });
-		for (const row of rows) {
-			expect(verification).toContain(row);
-		}
+		expect(rows.every((row) => row.endsWith("| Not run |"))).toBe(true);
+		const table = verification.split("\n").filter((line) => line.startsWith("| [T"));
+		expect(table).toHaveLength(CONDITIONS.length);
+		const firstCells = (line) => line.split("|").slice(1, 4).map((cell) => cell.trim());
+		expect(rows.map(firstCells)).toEqual(table.map(firstCells));
 	});
 
 	it("uses the labels of the Setup results block of VERIFICATION.md", () => {
