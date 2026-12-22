@@ -68,11 +68,12 @@ export function invocationLine(condition) {
  * @param {{account: string, arn: string}|null} params.identity - Caller identity, or null in a dry run
  * @param {string} [params.functionNote] - Text after the function name, for example ` (with its aliases and versions)`
  * @param {string[]} [params.extraTargets] - More lines for the list of resources, after the role
+ * @param {string[]} [params.detachedPolicies] - Names of the managed policies detached from the role. Default `["AWSLambdaBasicExecutionRole"]`
  * @returns {string} Plan text
  * @example
  * renderCleanupPlan({ title: "Example: cleanup", runId: "3fa9c01b", names, region: "us-east-1", identity: null });
  */
-export function renderCleanupPlan({ title, runId, names, region, identity, functionNote = "", extraTargets = [] }) {
+export function renderCleanupPlan({ title, runId, names, region, identity, functionNote = "", extraTargets = [], detachedPolicies = ["AWSLambdaBasicExecutionRole"] }) {
 	return [
 		title,
 		"",
@@ -83,7 +84,7 @@ export function renderCleanupPlan({ title, runId, names, region, identity, funct
 		"Deletes these resources by their exact names, if they exist:",
 		`  Lambda function  ${names.functionName}${functionNote}`,
 		`  Log group        ${names.logGroup}`,
-		`  IAM role         ${names.role} (after detaching AWSLambdaBasicExecutionRole)`,
+		`  IAM role         ${names.role} (after detaching ${detachedPolicies.join(" and ")})`,
 		...extraTargets,
 		"Nothing else is listed, scanned or deleted. A resource that is already gone is not an error.",
 		""

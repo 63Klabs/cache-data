@@ -222,7 +222,7 @@ async function runCleanupMode(suite, d, options, aws, identity, region) {
 		"Type yes to delete these resources: "
 	);
 	const names = suite.resourceNames(options.cleanup);
-	const outcome = await cleanupRun({ aws, names, listAliases: suite.listAliases });
+	const outcome = await cleanupRun({ aws, names, listAliases: suite.listAliases, extraPolicyArns: suite.extraPolicyArns ?? [] });
 	for (const step of outcome.steps) {
 		d.print(`  ${step.status}: ${step.action} ${step.target}${step.detail ? ` (${step.detail})` : ""}`);
 	}
@@ -314,7 +314,7 @@ async function runVerification(suite, d, { options, runId, region, aws, identity
 			if (run.created) {
 				log(`Deleting the resources of run ${runId}`);
 				try {
-					run.cleanup = await cleanupRun({ aws, names, listAliases: suite.listAliases });
+					run.cleanup = await cleanupRun({ aws, names, listAliases: suite.listAliases, extraPolicyArns: suite.extraPolicyArns ?? [] });
 				} catch (error) {
 					run.cleanup = { ok: false, steps: [{ action: "cleanup", target: runId, status: "failed", detail: String(error?.message ?? error).split("\n")[0] }] };
 				}
@@ -404,7 +404,7 @@ async function runVerification(suite, d, { options, runId, region, aws, identity
 			log(`Creating IAM role ${names.role}`);
 			let roleArn;
 			try {
-				roleArn = await createRole({ aws, names, description: suite.descriptions.role });
+				roleArn = await createRole({ aws, names, description: suite.descriptions.role, extraPolicyArns: suite.extraPolicyArns ?? [] });
 			} catch (error) {
 				// IAM refused create-role, so there is nothing to delete and cleanup would only make more calls that can be refused
 				if (error?.nothingCreated) {
@@ -413,7 +413,7 @@ async function runVerification(suite, d, { options, runId, region, aws, identity
 				throw error;
 			}
 			log(`Creating function ${names.functionName} (${options.runtime}, ${options.arch})`);
-			await createFunction({ aws, names, roleArn, zipPath: build.zipPath, runtime: options.runtime, arch: options.arch, description: suite.descriptions.function });
+			await createFunction({ aws, names, roleArn, zipPath: build.zipPath, runtime: options.runtime, arch: options.arch, description: suite.descriptions.function, tracingMode: suite.tracingMode ?? "PassThrough" });
 
 			const ctx = { aws, names, runId, tmpDir: run.tmpDir, log, isInterrupted: () => run.interrupted !== null, state };
 			for (const definition of suite.selectConditions(options)) {

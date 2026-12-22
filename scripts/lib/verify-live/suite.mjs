@@ -5,10 +5,11 @@
  * suite to `runLiveVerification()` of `cli.mjs`. `assertSuite()` runs first, so a missing
  * field stops the script before anything runs or is created.
  *
- * Pure module: no I/O.
+ * Pure module: no I/O. It imports only constants from `resources.mjs`.
  *
  * @module scripts/lib/verify-live/suite
  */
+import { MANAGED_POLICY_ARN_PATTERN, TRACING_MODES } from "./resources.mjs";
 
 /**
  * What a live-verification script passes to runLiveVerification().
@@ -40,6 +41,8 @@
  * @property {(options: Object) => Object} reportExtras - Model fields after accountId, for example { withC6 }
  * @property {boolean} failOnAccountIdInReport - Exit 1 when the account id survives redaction
  * @property {string} tmpPrefix - mkdtemp prefix
+ * @property {"PassThrough"|"Active"} [tracingMode] - Optional. X-Ray tracing mode of the function. Default `PassThrough`
+ * @property {string[]} [extraPolicyArns] - Optional. AWS managed policies attached to the role after `AWSLambdaBasicExecutionRole` and detached again by cleanup, for example the X-Ray write policy for Active tracing. Default: none
  */
 
 /** Fields that must be a non-empty string. */
@@ -147,6 +150,15 @@ export function assertSuite(suite) {
 		}
 	}
 
+	if (suite.tracingMode !== undefined && !TRACING_MODES.includes(suite.tracingMode)) {
+		problems.push(`tracingMode (one of ${TRACING_MODES.join(", ")})`);
+	}
+	if (suite.extraPolicyArns !== undefined) {
+		// >! Only AWS managed policies may be attached, so a suite cannot give the throwaway role a customer policy
+		if (!Array.isArray(suite.extraPolicyArns) || suite.extraPolicyArns.some((arn) => typeof arn !== "string" || !MANAGED_POLICY_ARN_PATTERN.test(arn))) {
+			problems.push("extraPolicyArns (array of AWS managed policy ARNs)");
+		}
+	}
 	if (problems.length > 0) {
 		throw new Error(`Invalid live-verification suite. Missing or invalid: ${problems.join(", ")}`);
 	}

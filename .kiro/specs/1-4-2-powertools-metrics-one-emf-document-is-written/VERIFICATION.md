@@ -24,6 +24,8 @@
 
 One command runs every condition. It builds the package, creates a throwaway IAM role and Lambda function, runs M1 to M6, writes a report, and deletes everything it created.
 
+The shared procedure, the roles of agent and tester, and the guarantees of every verification script are in [docs/technical/live-verification.md](../../../docs/technical/live-verification.md). This file holds only what is specific to this verification.
+
 ### Prerequisites
 
 1. Node.js 20 or later, npm and Git, and a shell in the root of the cache-data repository on the commit to be released. Commit your changes first: the report records `git status --short`.

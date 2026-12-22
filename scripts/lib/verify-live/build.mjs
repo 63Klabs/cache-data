@@ -25,7 +25,11 @@ const NPM_TIMEOUT_MS = 300000;
  * @property {string[]} installPackages - Package specs to install after the packed working tree, one `npm install` each
  * @property {string[]} forbiddenPackages - Packages that must not be installed
  * @property {(params: {functionDir: string, workDir: string, runProgram: typeof runProgram}) => Promise<{values: Object, failure: string|null}>} checkFix - Checks the installed package. `failure` is null when it holds the fix. `values` goes to `BuildInfo.fix`
+ * @property {string} [versionPackage] - Optional. The installed package whose `npm ls` output and version the Setup results record. Default `@aws-lambda-powertools/metrics`
  */
+
+/** The package whose version is recorded when the suite names none. */
+export const DEFAULT_VERSION_PACKAGE = "@aws-lambda-powertools/metrics";
 
 /**
  * Information recorded about the build, for the Setup results block.
@@ -34,8 +38,10 @@ const NPM_TIMEOUT_MS = 300000;
  * @property {string} zipPath - Path of the deployment package
  * @property {string} commit - Output of `git rev-parse --short HEAD`
  * @property {string} treeStatus - Output of `git status --short`
- * @property {string} npmLs - Output of `npm ls @aws-lambda-powertools/metrics`
- * @property {string} metricsVersion - Installed `@aws-lambda-powertools/metrics` version
+ * @property {string} npmLs - Output of `npm ls <versionPackage>`
+ * @property {string} versionPackage - The package that `npmLs` and `packageVersion` describe
+ * @property {string} packageVersion - Installed version of `versionPackage`
+ * @property {string|null} metricsVersion - Installed `@aws-lambda-powertools/metrics` version when it is the `versionPackage`, otherwise null
  * @property {Object} fix - The `values` that `checkFix()` returned
  */
 
@@ -266,13 +272,14 @@ export async function buildPackage({ repoRoot, workDir, log, build }) {
 		throw new Error(failure);
 	}
 
+	const versionPackage = build.versionPackage ?? DEFAULT_VERSION_PACKAGE;
 	let npmLs;
 	try {
-		npmLs = (await runProgram("npm", ["ls", "@aws-lambda-powertools/metrics"], { cwd: functionDir })).stdout;
+		npmLs = (await runProgram("npm", ["ls", versionPackage], { cwd: functionDir })).stdout;
 	} catch (error) {
 		npmLs = error.stdout ?? "";
 	}
-	const metricsPackage = await inStep("reading the installed @aws-lambda-powertools/metrics package.json", async () => JSON.parse(await fs.readFile(path.join(functionDir, "node_modules", "@aws-lambda-powertools", "metrics", "package.json"), "utf8")));
+	const installedPackage = await inStep(`reading the installed ${versionPackage} package.json`, async () => JSON.parse(await fs.readFile(path.join(functionDir, "node_modules", ...versionPackage.split("/"), "package.json"), "utf8")));
 
 	await fs.copyFile(build.handlerSource, path.join(functionDir, "index.js"));
 
@@ -283,5 +290,14 @@ export async function buildPackage({ repoRoot, workDir, log, build }) {
 	await fs.writeFile(zipPath, createZip(included));
 	log(`deployment package: ${included.length} files, ${(await fs.stat(zipPath)).size} bytes`);
 
-	return { zipPath, commit, treeStatus, npmLs, metricsVersion: metricsPackage.version, fix };
+	return {
+		zipPath,
+		commit,
+		treeStatus,
+		npmLs,
+		versionPackage,
+		packageVersion: installedPackage.version,
+		metricsVersion: versionPackage === DEFAULT_VERSION_PACKAGE ? installedPackage.version : null,
+		fix
+	};
 }

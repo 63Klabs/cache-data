@@ -27,3 +27,4 @@ A full implementation example and tutorial is provided as one of the Atlantis Ap
 ### Technical Documentation
 
 - **[Technical Documentation](./technical/in-memory-cache.md)** - Implementation details and architecture documentation for package maintainers, including in-memory cache technical specifications and maintenance guidelines.
+- **[Live-Function Verification](./technical/live-verification.md)** - For maintainers: how to run the one-command live-function verifications against a throwaway Lambda function, and how to write a new one.
