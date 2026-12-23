@@ -260,7 +260,7 @@ Ordering follows [design.md](design.md). Requirements are in [requirements.md](r
     - Result: None found
     - _Requirements: 12.3_
 
-- [~] 14. CHANGELOG, final validation, spin-offs and #289 (last task)
+- [ ] 14. CHANGELOG, final validation, spin-offs and #289 (last task)
   - [x] 14.1 Repeat the version lookup
     - Repeat the lookup of `.kiro/steering/changelog-convention-package.md` now, not from earlier notes. `package.json` reads `1.4.2` and `## v1.4.2 (unreleased)` is the only open heading
     - **Stop and tell the user** if the heading has a date, if there is more than one `(unreleased)` heading, or if the `(unreleased)` version differs from `package.json`
