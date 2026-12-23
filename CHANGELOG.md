@@ -10,6 +10,9 @@ Report all vulnerabilities under the [Security menu](https://github.com/63Klabs/
 
 ## v1.4.3 (unreleased)
 
+### Changed
+- **Smaller npm package** - The published package now lists what it ships in the `files` field of `package.json` (`src/` and `types/`) instead of excluding files with `.npmignore`, which is removed. `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `TODO.md` and `eslint.config.js` are no longer in the package. `src/` and `types/` are unchanged, so code and type imports are not affected. The changelog is available in the [GitHub repository](https://github.com/63Klabs/cache-data/blob/main/CHANGELOG.md).
+
 
 ## v1.4.2 (2026-12-22)
 

@@ -1,7 +1,7 @@
 {
   "name": "@63klabs/cache-data",
   "version": "1.4.3",
-  "description": "A package for AWS Lambda Node.js applications to access and cache data from remote API endpoints (or other sources) utilizing AWS S3 and DynamoDb for the cache storage. Also provides a simple request handling, routing, and response logging framework for running a web service with minimal dependencies.",
+  "description": "A package for AWS Lambda functions (using Node.js) to access and cache data from remote API endpoints (or other sources) utilizing AWS S3 and DynamoDb for the cache storage. X-Ray and Powertools for AWS Lambda are integrated with all API, S3, DynamoDb calls making observability easy to include in your application. An SSM Parameter Store and Secrets Manager accessor is also included. This package also provides a simple request handling, routing, and response logging framework for running a web service with no additional dependencies.",
   "author": "Chad Kluck (https://chadkluck.me)",
   "license": "MIT",
   "repository": {
@@ -10,6 +10,10 @@
   },
   "main": "src/index.js",
   "types": "types/index.d.ts",
+  "files": [
+    "src/",
+    "types/"
+  ],
   "directories": {
     "test": "test"
   },
@@ -78,8 +82,10 @@
     "aws",
     "Amazon S3",
     "Amazon DynamoDb",
+    "SSM Parameter Store and Secrets Manager",
     "AWS Lambda",
     "AWS X-Ray",
+    "Powertools for AWS Lambda (Node.js)",
     "Amazon API Gateway",
     "AWS serverless",
     "logger",
